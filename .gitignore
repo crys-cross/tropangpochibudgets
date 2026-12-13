@@ -1,0 +1,29 @@
+node_modules/
+.next/
+out/
+.data/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.local
+.env.*.local
+temporary screenshots/
+reference/
+# Claude Code per-user settings
+.claude/settings.local.json
+CLAUDE.md
+AGENTS.md
+# Test coverage (vitest)
+coverage/
+# Logs
+*.log
+npm-debug.log*
+testdemo.md
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Deploy tooling
+.vercel/
+SUPABASE_NETLIFY_SETUP.md

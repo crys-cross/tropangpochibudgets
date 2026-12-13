@@ -1,0 +1,44 @@
+{
+  "name": "tropang-pochi-budgets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "db:start": "node scripts/dev-db.mjs",
+    "db:migrate": "tsx --conditions=react-server scripts/migrate.ts",
+    "db:setup-remote": "tsx --conditions=react-server scripts/setup-remote-db.ts",
+    "user:provision": "tsx --conditions=react-server scripts/provision-user.ts",
+    "user:reset-password": "tsx --conditions=react-server scripts/reset-password.ts",
+    "user:deactivate": "tsx --conditions=react-server scripts/deactivate-user.ts",
+    "demo:seed": "tsx --conditions=react-server scripts/seed-demo.ts",
+    "test": "vitest run",
+    "screenshot": "node screenshot.mjs"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "next": "16.4.5",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "embedded-postgres": "18.6.0-beta.19",
+    "puppeteer-core": "25.16.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.0"
+  }
+}

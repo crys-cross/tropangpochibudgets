@@ -1,0 +1,126 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scrollbar-color: var(--teal) var(--pine-900);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--pine-950);
+  color: var(--mint-100);
+  font-family: var(--font-text);
+  font-size: var(--t-md);
+  font-weight: 500;
+  line-height: 1.7;
+  /* The pixel display font draws "fi" as a broken ligature ("filter" reads "Alter"). */
+  font-variant-ligatures: no-common-ligatures;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 4px solid var(--gold);
+  outline-offset: 4px;
+}
+
+::selection {
+  background: var(--gold);
+  color: var(--cocoa);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pixelated,
+.pochi-mascot,
+.pochi-avatar {
+  image-rendering: pixelated;
+  object-fit: contain;
+  height: auto;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Page shell -------------------------------------------------------------- */
+.shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.stage {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: var(--s5) var(--s4) 22vh;
+  flex: 1;
+}
+
+@media (min-width: 768px) {
+  .stage {
+    padding: var(--s6) var(--s6) 24vh;
+  }
+}
+
+.stack > * + * {
+  margin-top: var(--s5);
+}
+
+/* Heading focus target after a page transition (no ring for programmatic focus). */
+[data-page-heading]:focus {
+  outline: none;
+}

@@ -1,0 +1,332 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { api } from "@/lib/api";
+import { useAuthFailure } from "@/lib/useAuthFailure";
+import { useLiveRefresh } from "@/lib/useLiveRefresh";
+import { useMoney, useSettings } from "@/lib/settings";
+import { formatCalendarDate } from "@/shared/dates";
+import { TABS, type DirectoryUser, type Me, type RequestList, type Tab } from "@/shared/dto";
+import { PayCardView } from "../cards/PayCardView";
+import { PochiAvatar, PochiMascot, type Reaction } from "../Pochi";
+import { Typewriter } from "../Typewriter";
+import { PixelLink } from "../transition/PixelLink";
+import { BangIcon, CheckIcon, CrossIcon, FunnelIcon, HourglassIcon, ScrollIcon, SlotIcon } from "../icons";
+import { EMPTY_FILTER, FilterDialog, filterCount, filterQuery, type BoardFilter } from "./FilterDialog";
+
+const TAB_LABEL: Record<Tab, string> = { active: "Active", overdue: "Overdue", paid: "Paid", cancelled: "Cancelled" };
+const TAB_ICON = { active: HourglassIcon, overdue: BangIcon, paid: CheckIcon, cancelled: CrossIcon } as const;
+const TAB_ICON_SIZE: Record<Tab, number> = { active: 10, overdue: 6, paid: 13, cancelled: 10 };
+
+export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
+  const fmt = useMoney();
+  const { timezone } = useSettings();
+  const onAuthFailure = useAuthFailure();
+  const [tab, setTab] = useState<Tab>(initial.tab);
+  const [list, setList] = useState<RequestList>(initial);
+  const [status, setStatus] = useState<"ready" | "loading" | "error">("ready");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [deal, setDeal] = useState(0); // replays the card-deal animation on tab change
+  const [pochi, setPochi] = useState<{ r: Reaction; beat: number }>({ r: "idle", beat: 0 });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ active: null, overdue: null, paid: null, cancelled: null });
+  const reqId = useRef(0);
+  const [filter, setFilter] = useState<BoardFilter>(EMPTY_FILTER);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [users, setUsers] = useState<DirectoryUser[] | null>(null);
+
+  const load = useCallback(
+    async (t: Tab, opts: { limit?: number; quiet?: boolean; filter?: BoardFilter } = {}) => {
+      const id = ++reqId.current;
+      if (!opts.quiet) setStatus("loading");
+      const f = opts.filter ?? filterRef.current;
+      const res = await api<RequestList>(`/api/requests?tab=${t}&limit=${opts.limit ?? 20}${filterQuery(f)}`);
+      if (id !== reqId.current) return; // a newer request superseded this one
+      if (res.ok) {
+        setList(res.data);
+        setStatus("ready");
+      } else if (!onAuthFailure(res)) {
+        if (opts.quiet) return; // keep showing the last good data on a background refresh
+        setErrorMsg(res.message);
+        setStatus("error");
+      }
+    },
+    [onAuthFailure],
+  );
+
+  // A back/forward navigation may restore a cached render; refresh it.
+  useEffect(() => {
+    void load(initial.tab, { quiet: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useLiveRefresh(() => void load(tab, { quiet: true, limit: Math.min(100, Math.max(20, list.cards.length)) }), timezone);
+
+  function selectTab(t: Tab, focus = false) {
+    if (focus) tabRefs.current[t]?.focus();
+    if (t === tab) return;
+    setTab(t);
+    setDeal((d) => d + 1);
+    setPochi((p) => ({ r: "hop", beat: p.beat + 1 }));
+    const url = new URL(window.location.href);
+    if (t === "active") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", t);
+    window.history.replaceState(window.history.state, "", url);
+    void load(t);
+  }
+
+  function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
+    const i = TABS.indexOf(tab);
+    let next: Tab | null = null;
+    if (e.key === "ArrowRight") next = TABS[(i + 1) % TABS.length]!;
+    else if (e.key === "ArrowLeft") next = TABS[(i + TABS.length - 1) % TABS.length]!;
+    else if (e.key === "Home") next = TABS[0]!;
+    else if (e.key === "End") next = TABS[TABS.length - 1]!;
+    if (next) {
+      e.preventDefault();
+      selectTab(next, true);
+    }
+  }
+
+  async function loadMore() {
+    if (!list.nextCursor) return;
+    setLoadingMore(true);
+    const res = await api<RequestList>(`/api/requests?tab=${tab}&cursor=${encodeURIComponent(list.nextCursor)}${filterQuery(filter)}`);
+    setLoadingMore(false);
+    if (res.ok) setList((prev) => ({ ...res.data, cards: [...prev.cards, ...res.data.cards] }));
+    else if (!onAuthFailure(res)) {
+      setErrorMsg(res.message);
+      setStatus("error");
+    }
+  }
+
+  const { mine } = list;
+  const owes = BigInt(mine.owedMinor) > 0n;
+  const line = owes
+    ? `You have ${fmt(mine.owedMinor)} left to pay on ${mine.openCount} request${mine.openCount === 1 ? "" : "s"}.` +
+      (mine.overdueCount > 0 ? ` ${mine.overdueCount === 1 ? "One is" : `${mine.overdueCount} are`} overdue.` : "")
+    : "You're all settled up. Nothing left to pay right now.";
+
+  const showCards = list.tab === tab && status !== "error";
+  const activeFilters = filterCount(filter);
+
+  function applyFilter(f: BoardFilter) {
+    setFilterOpen(false);
+    setFilter(f);
+    setDeal((d) => d + 1);
+    void load(tab, { filter: f });
+  }
+
+  const userName = filter.userId ? (users?.find((u) => u.id === filter.userId)?.displayName ?? "One person") : null;
+  const short = (d: string) => formatCalendarDate(d, { year: undefined });
+  const range =
+    filter.from && filter.to
+      ? filter.from === filter.to
+        ? `posted ${short(filter.from)}`
+        : `posted ${short(filter.from)} to ${short(filter.to)}`
+      : filter.from
+        ? `posted from ${short(filter.from)}`
+        : filter.to
+          ? `posted up to ${short(filter.to)}`
+          : null;
+  const summary =
+    activeFilters > 0 ? [userName ? `With ${userName}` : null, range].filter(Boolean).join(", ").replace(/^posted/, "Posted") : null;
+
+  return (
+    <div className="dash">
+      <section className="hero" aria-labelledby="greeting">
+        <div className="hero__portrait">
+          <PochiAvatar size={128} reaction={pochi.r} beat={pochi.beat} />
+        </div>
+        <div className="dialog-box hero__dialog">
+          <span className="hero__nameplate" aria-hidden="true">
+            Pochi
+          </span>
+          <h1 id="greeting" className="hero__hi" data-page-heading tabIndex={-1}>
+            Hi, {me.displayName}!
+          </h1>
+          <p className="hero__line">
+            <Typewriter text={line} />
+          </p>
+        </div>
+      </section>
+
+      <nav className="actions" aria-label="Payments">
+        <PixelLink href="/request-pay" className="btn btn--gold action" variant="run-left">
+          <span className="btn__face">
+            <ScrollIcon size={36} />
+            <span className="action__text">
+              <span className="action__label">REQUEST PAY</span>
+              <span className="action__sub">Split a new bill</span>
+            </span>
+          </span>
+        </PixelLink>
+        <PixelLink href="/post-pay" className="btn action" variant="run-left">
+          <span className="btn__face">
+            <SlotIcon size={36} />
+            <span className="action__text">
+              <span className="action__label">POST PAY</span>
+              <span className="action__sub">
+                {mine.openCount > 0 ? `${mine.openCount} share${mine.openCount === 1 ? "" : "s"} to record` : "Record a payment"}
+              </span>
+            </span>
+          </span>
+        </PixelLink>
+      </nav>
+
+      <section className="board" aria-label="Pay details">
+        <div className="tabs" role="tablist" aria-label="Request status">
+          {TABS.map((t) => {
+            const Icon = TAB_ICON[t];
+            const selected = t === tab;
+            return (
+              <button
+                key={t}
+                ref={(el) => {
+                  tabRefs.current[t] = el;
+                }}
+                role="tab"
+                id={`tab-${t}`}
+                aria-selected={selected}
+                aria-controls="tabpanel"
+                tabIndex={selected ? 0 : -1}
+                className={`tab tab--${t}`}
+                onClick={() => selectTab(t)}
+                onKeyDown={onTabKey}
+              >
+                <Icon size={TAB_ICON_SIZE[t]} />
+                <span>{TAB_LABEL[t]}</span>
+                <span className="tab__count num" aria-label={`${list.counts[t]} requests`}>
+                  {list.counts[t]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="board__panel" role="tabpanel" id="tabpanel" aria-labelledby={`tab-${tab}`} aria-busy={status === "loading"}>
+          <div className="board__bar">
+            <p className="board__summary" aria-live="polite">
+              {summary}
+              {activeFilters > 0 ? (
+                <button type="button" className="link board__clear" onClick={() => applyFilter(EMPTY_FILTER)}>
+                  Clear filter
+                </button>
+              ) : null}
+            </p>
+            <button
+              type="button"
+              className="btn btn--paper btn--sm board__filter"
+              aria-haspopup="dialog"
+              aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
+              onClick={() => setFilterOpen(true)}
+            >
+              <span className="btn__face">
+                <FunnelIcon size={18} />
+                <span>Filter</span>
+                {activeFilters > 0 ? (
+                  <span className="board__filter-count num" aria-hidden="true">
+                    {activeFilters}
+                  </span>
+                ) : null}
+              </span>
+            </button>
+          </div>
+          {status === "error" ? (
+            <div className="board__state">
+              <div className="notice notice--error" role="alert">
+                <BangIcon size={8} />
+                <span>{errorMsg || "Couldn't load these requests."}</span>
+              </div>
+              <button type="button" className="btn btn--sm" onClick={() => load(tab)}>
+                <span className="btn__face">Try again</span>
+              </button>
+            </div>
+          ) : status === "loading" && list.tab !== tab ? (
+            <div className="card-grid" aria-label="Loading requests">
+              {[0, 1].map((i) => (
+                <div key={i} className="card pay-card pay-card--skeleton">
+                  <div className="skeleton" style={{ height: 24, width: "40%" }} />
+                  <div className="skeleton" style={{ height: 28, width: "75%", marginTop: 16 }} />
+                  <div className="skeleton" style={{ height: 16, width: "90%", marginTop: 16 }} />
+                  <div className="skeleton" style={{ height: 18, marginTop: 24 }} />
+                </div>
+              ))}
+            </div>
+          ) : showCards && list.cards.length === 0 ? (
+            activeFilters > 0 ? (
+              <div className="empty">
+                <PochiMascot size={256} pose="sit" reaction="idle" className="empty__pochi" />
+                <div className="empty__text">
+                  <h2 className="empty__title">No {TAB_LABEL[tab].toLowerCase()} requests match</h2>
+                  <p>Try a wider date range or a different person.</p>
+                  <p className="empty__nudge">
+                    <button type="button" className="link" onClick={() => applyFilter(EMPTY_FILTER)}>
+                      Clear filter
+                    </button>
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <EmptyTab tab={tab} overdueCount={list.counts.overdue} onShowOverdue={() => selectTab("overdue")} />
+            )
+          ) : showCards ? (
+            <>
+              <div className="card-grid" key={deal}>
+                {list.cards.map((card, i) => (
+                  <PayCardView key={card.id} card={card} today={list.businessDate} style={{ "--i": Math.min(i, 8) } as React.CSSProperties} />
+                ))}
+              </div>
+              {list.nextCursor ? (
+                <div className="board__more">
+                  <button type="button" className="btn btn--paper btn--sm" onClick={loadMore} disabled={loadingMore}>
+                    <span className="btn__face">{loadingMore ? "Loading…" : "Show more"}</span>
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+        <FilterDialog
+          open={filterOpen}
+          value={filter}
+          users={users}
+          onUsersLoaded={setUsers}
+          onApply={applyFilter}
+          onClose={() => setFilterOpen(false)}
+        />
+        <p className="board__foot">
+          Due dates follow {timezone.replace("_", " ")} time. Today is {formatCalendarDate(list.businessDate)}.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function EmptyTab({ tab, overdueCount, onShowOverdue }: { tab: Tab; overdueCount: number; onShowOverdue: () => void }) {
+  const copy: Record<Tab, { title: string; body: string }> = {
+    active: { title: "No active requests", body: "Nothing is waiting on a future due date. Start one with Request pay." },
+    overdue: { title: "Nothing overdue", body: "Every unpaid request is still before its due date." },
+    paid: { title: "No fully paid requests yet", body: "A request lands here once every share has been recorded." },
+    cancelled: { title: "No cancelled requests", body: "When someone cancels a request they posted, it moves here with its payment history." },
+  };
+  return (
+    <div className="empty">
+      <PochiMascot size={256} pose="sit" reaction="idle" className="empty__pochi" />
+      <div className="empty__text">
+        <h2 className="empty__title">{copy[tab].title}</h2>
+        <p>{copy[tab].body}</p>
+        {tab === "active" && overdueCount > 0 ? (
+          <p className="empty__nudge">
+            {overdueCount} request{overdueCount === 1 ? " is" : "s are"} past due.{" "}
+            <button type="button" className="link" onClick={onShowOverdue}>
+              Show overdue
+            </button>
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}

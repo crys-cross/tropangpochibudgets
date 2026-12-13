@@ -1,0 +1,46 @@
+import "server-only";
+import { query } from "./db";
+import { ApiError } from "./http";
+import { getConfig } from "./config";
+
+/**
+ * Database-backed fixed-window limiter, shared by every application instance.
+ * Throws 429 with Retry-After when the bucket is full.
+ */
+export async function consumeRateLimit(key: string, limit: number, windowSeconds: number, message: string) {
+  const { rows } = await query<{ hits: number; retry_after: number }>(
+    `INSERT INTO rate_limit_buckets AS b (bucket_key, window_start, hits)
+     VALUES ($1, now(), 1)
+     ON CONFLICT (bucket_key) DO UPDATE SET
+       hits = CASE WHEN b.window_start <= now() - make_interval(secs => $2) THEN 1 ELSE b.hits + 1 END,
+       window_start = CASE WHEN b.window_start <= now() - make_interval(secs => $2) THEN now() ELSE b.window_start END
+     RETURNING hits,
+       GREATEST(1, CEIL(EXTRACT(EPOCH FROM (window_start + make_interval(secs => $2) - now()))))::int AS retry_after`,
+    [key, windowSeconds],
+  );
+  const row = rows[0]!;
+  if (row.hits > limit) {
+    const minutes = Math.ceil(row.retry_after / 60);
+    throw new ApiError(429, "RATE_LIMITED", `${message} Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`, undefined, {
+      "Retry-After": String(row.retry_after),
+    });
+  }
+}
+
+/** Clears buckets after a success so legitimate use never accumulates toward a throttle. */
+export async function resetRateLimit(...keys: string[]) {
+  await query(`DELETE FROM rate_limit_buckets WHERE bucket_key = ANY($1::text[])`, [keys]);
+}
+
+/** Client address for rate limiting. Only trusts X-Forwarded-For behind a configured proxy. */
+export function clientIp(req: Request): string {
+  if (getConfig().trustProxy) {
+    const xff = req.headers.get("x-forwarded-for");
+    const first = xff?.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "direct";
+}
+
+export const limitWrites = (userId: string) =>
+  consumeRateLimit(`write:${userId}`, 60, 60, "You're saving changes very quickly.");

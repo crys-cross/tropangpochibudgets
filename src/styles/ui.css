@@ -1,0 +1,742 @@
+/* ==========================================================================
+   Pixel UI primitives. Every surface is a 2.5D block: a top face with bevels,
+   a notched 4px cocoa outline, and a front face (depth) below it.
+   Only transform/opacity ever animate.
+   ========================================================================== */
+
+/* Notched outline + front face, reusable through custom properties ---------- */
+.panel,
+.card,
+.dialog-box {
+  --bg: var(--mint-100);
+  --ink: var(--cocoa);
+  --bevel-hi: var(--mint-50);
+  --bevel-lo: var(--mint-200);
+  --depth-color: var(--mint-400);
+  --edge: var(--cocoa);
+  --depth: 12px;
+  position: relative;
+  background: var(--bg);
+  color: var(--ink);
+  margin: var(--px) var(--px) calc(var(--depth) + var(--px));
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--bevel-hi),
+    inset 0 calc(var(--px) * -1) 0 0 var(--bevel-lo),
+    0 calc(var(--px) * -1) 0 0 var(--edge),
+    calc(var(--px) * -1) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge),
+    0 var(--depth) 0 0 var(--depth-color),
+    calc(var(--px) * -1) var(--depth) 0 0 var(--edge),
+    var(--px) var(--depth) 0 0 var(--edge),
+    0 calc(var(--depth) + var(--px)) 0 0 var(--edge),
+    var(--shadow-raised);
+}
+
+.panel {
+  padding: var(--s5);
+}
+
+@media (min-width: 768px) {
+  .panel {
+    padding: var(--s6);
+  }
+}
+
+.panel--dark,
+.dialog-box {
+  --bg: var(--pine-900);
+  --ink: var(--mint-100);
+  --bevel-hi: var(--pine-700);
+  --bevel-lo: var(--pine-950);
+  --depth-color: var(--pine-950);
+  --edge: var(--cocoa);
+}
+
+.panel--inset {
+  --bg: var(--mint-200);
+  --bevel-hi: var(--mint-300);
+  --bevel-lo: var(--mint-100);
+  --depth: 4px;
+  --depth-color: var(--cocoa);
+  padding: var(--s4);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--bevel-hi),
+    0 calc(var(--px) * -1) 0 0 var(--edge),
+    calc(var(--px) * -1) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge);
+  margin: var(--px);
+}
+
+.panel-title {
+  font-family: var(--font-display);
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: inherit;
+}
+
+.lede {
+  color: var(--cocoa-2);
+  max-width: 62ch;
+}
+
+.panel--dark .lede {
+  color: var(--mint-300);
+}
+
+/* Buttons: a static base (front face) and a face that moves ---------------- */
+.btn {
+  --face: var(--teal);
+  --face-hi: var(--teal-hi);
+  --face-lo: var(--teal-lo);
+  --base: var(--teal-deep);
+  --label: var(--mint-50);
+  --lift: 8px;
+  position: relative;
+  display: inline-flex;
+  margin: var(--px) var(--px) calc(var(--px) + var(--lift));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  vertical-align: top;
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: var(--lift) 0 calc(var(--lift) * -1) 0;
+  background: var(--base);
+  box-shadow:
+    0 calc(var(--px) * -1) 0 0 var(--cocoa),
+    calc(var(--px) * -1) 0 0 0 var(--cocoa),
+    var(--px) 0 0 0 var(--cocoa),
+    0 var(--px) 0 0 var(--cocoa),
+    0 18px 24px -14px rgb(6 20 16 / 0.7);
+}
+
+.btn__face {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--s2) var(--s5);
+  background: var(--face);
+  color: var(--label);
+  font-family: var(--font-display);
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--face-hi),
+    inset 0 calc(var(--px) * -1) 0 0 var(--face-lo),
+    0 calc(var(--px) * -1) 0 0 var(--cocoa),
+    calc(var(--px) * -1) 0 0 0 var(--cocoa),
+    var(--px) 0 0 0 var(--cocoa),
+    0 var(--px) 0 0 var(--cocoa);
+  transform: translateY(0);
+  transition: transform 260ms var(--spring);
+}
+
+.btn:hover .btn__face {
+  transform: translateY(-3px);
+}
+
+.btn:active .btn__face {
+  transform: translateY(var(--lift));
+  transition-duration: 70ms;
+  transition-timing-function: steps(2, end);
+}
+
+.btn:focus-visible {
+  outline: none;
+}
+
+.btn:focus-visible .btn__face {
+  outline: 4px solid var(--gold-hi);
+  outline-offset: 6px;
+}
+
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  --face: var(--mint-300);
+  --face-hi: var(--mint-200);
+  --face-lo: var(--mint-400);
+  --base: var(--cocoa-3);
+  --label: var(--cocoa-2);
+}
+
+.btn[disabled]:hover .btn__face,
+.btn[disabled]:active .btn__face,
+.btn[aria-disabled="true"]:hover .btn__face,
+.btn[aria-disabled="true"]:active .btn__face {
+  transform: none;
+}
+
+.btn--gold {
+  --face: var(--gold);
+  --face-hi: var(--gold-hi);
+  --face-lo: var(--gold-lo);
+  --base: var(--gold-deep);
+  --label: var(--cocoa);
+}
+
+.btn--paper {
+  --face: var(--mint-100);
+  --face-hi: var(--mint-50);
+  --face-lo: var(--mint-300);
+  --base: var(--mint-400);
+  --label: var(--cocoa);
+}
+
+.btn--berry {
+  --face: var(--berry);
+  --face-hi: var(--berry-hi);
+  --face-lo: var(--berry-lo);
+  --base: #5a1d2c;
+  --label: var(--mint-50);
+}
+
+.btn--sm {
+  --lift: 6px;
+}
+
+.btn--sm .btn__face {
+  min-height: 40px;
+  padding: var(--s1) var(--s4);
+  font-size: var(--t-md);
+  gap: var(--s2);
+}
+
+.btn--block {
+  display: flex;
+  width: calc(100% - var(--px) * 2);
+}
+
+/* Quiet text link with pixel underline */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) 0;
+  color: var(--gold-hi);
+  font-family: var(--font-display);
+  font-size: var(--t-md);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 2px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+}
+
+.link > svg {
+  transition: transform 220ms var(--spring);
+}
+
+.link:hover > svg {
+  transform: translateX(-3px);
+}
+
+.link:active {
+  opacity: 0.7;
+}
+
+.panel .link,
+.card .link,
+.notice .link {
+  color: var(--teal-lo);
+}
+
+/* Form fields ---------------------------------------------------------------- */
+.field {
+  display: grid;
+  gap: var(--s2);
+  align-content: start;
+}
+
+.field + .field {
+  margin-top: var(--s5);
+}
+
+.field__label {
+  font-family: var(--font-display);
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--cocoa);
+}
+
+.field__label .optional {
+  font-family: var(--font-text);
+  font-weight: 500;
+  font-size: var(--t-sm);
+  color: var(--cocoa-2);
+  margin-left: var(--s2);
+}
+
+.field__hint {
+  font-size: var(--t-sm);
+  color: var(--cocoa-2);
+  line-height: 1.5;
+}
+
+.field__error {
+  display: flex;
+  gap: var(--s2);
+  align-items: flex-start;
+  font-size: var(--t-sm);
+  font-weight: 700;
+  color: var(--berry-lo);
+  line-height: 1.5;
+}
+
+.input {
+  --edge: var(--cocoa);
+  width: calc(100% - var(--px) * 2);
+  margin: var(--px);
+  min-height: 48px;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-radius: 0;
+  background: var(--mint-50);
+  color: var(--cocoa);
+  font-family: var(--font-text);
+  font-weight: 500;
+  font-size: var(--t-md);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--mint-300),
+    0 calc(var(--px) * -1) 0 0 var(--edge),
+    calc(var(--px) * -1) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge);
+  appearance: none;
+}
+
+.input::placeholder {
+  color: var(--cocoa-3);
+  opacity: 1;
+}
+
+.input:focus-visible {
+  outline: 4px solid var(--gold);
+  outline-offset: 4px;
+}
+
+.input[aria-invalid="true"] {
+  --edge: var(--berry);
+  background: #fbefee;
+}
+
+textarea.input {
+  min-height: 112px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.input-money {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-money__symbol {
+  position: absolute;
+  left: var(--s4);
+  font-family: var(--font-text);
+  font-weight: 800;
+  font-size: var(--t-lg);
+  color: var(--cocoa-2);
+  pointer-events: none;
+}
+
+.input-money .input {
+  padding-left: 40px;
+  font-family: var(--font-text);
+  font-weight: 800;
+  font-size: var(--t-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="date"].input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  filter: sepia(1) saturate(2) hue-rotate(-20deg) brightness(0.5);
+}
+
+/* Status tags: icon + text, never color alone ------------------------------- */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--s2) 2px 6px;
+  margin: var(--px);
+  font-family: var(--font-display);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow:
+    0 -2px 0 0 var(--cocoa),
+    -2px 0 0 0 var(--cocoa),
+    2px 0 0 0 var(--cocoa),
+    0 2px 0 0 var(--cocoa);
+}
+
+.tag--active {
+  background: var(--teal);
+  color: var(--mint-50);
+}
+
+.tag--overdue {
+  background: var(--berry);
+  color: var(--mint-50);
+}
+
+.tag--paid {
+  background: var(--gold);
+  color: var(--cocoa);
+}
+
+/* Coin meter: an HP-style segmented bar ------------------------------------- */
+.meter {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 3px;
+  padding: 3px;
+  margin: var(--px);
+  background: var(--cocoa);
+}
+
+.meter__seg {
+  height: 12px;
+  background: var(--pine-700);
+  box-shadow: inset 0 3px 0 0 var(--pine-800);
+}
+
+.meter__seg[data-on="true"] {
+  background: var(--gold);
+  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -3px 0 0 var(--gold-lo);
+}
+
+.meter__seg[data-half="true"] {
+  background: linear-gradient(90deg, var(--gold) 50%, var(--pine-700) 50%);
+  box-shadow: inset 0 3px 0 0 rgb(255 227 161 / 0.5);
+}
+
+/* Alerts / notices ------------------------------------------------------------ */
+.notice {
+  display: flex;
+  gap: var(--s3);
+  align-items: flex-start;
+  padding: var(--s3) var(--s4);
+  margin: var(--px);
+  background: var(--mint-50);
+  color: var(--cocoa);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  box-shadow:
+    0 -2px 0 0 var(--cocoa),
+    -2px 0 0 0 var(--cocoa),
+    2px 0 0 0 var(--cocoa),
+    0 2px 0 0 var(--cocoa);
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.notice--error {
+  background: #fbeaec;
+  color: var(--berry-lo);
+}
+
+.notice--success {
+  background: #fff4d6;
+}
+
+.notice strong {
+  font-weight: 800;
+}
+
+/* Segmented toggle (Even / Custom) ------------------------------------------- */
+.segmented {
+  display: inline-grid;
+  grid-auto-flow: column;
+  gap: 0;
+  margin: var(--px);
+  background: var(--cocoa);
+  padding: var(--px);
+}
+
+.segmented__opt {
+  position: relative;
+}
+
+.segmented__opt input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segmented__opt span {
+  display: block;
+  padding: var(--s2) var(--s5);
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--mint-200);
+  background: var(--teal-deep);
+  transition: transform 200ms var(--spring);
+}
+
+.segmented__opt input:checked + span {
+  background: var(--gold);
+  color: var(--cocoa);
+  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -3px 0 0 var(--gold-lo);
+}
+
+.segmented__opt input:hover:not(:checked) + span {
+  transform: translateY(-2px);
+}
+
+.segmented__opt input:active + span {
+  transform: translateY(2px);
+}
+
+.segmented__opt input:focus-visible + span {
+  outline: 4px solid var(--gold-hi);
+  outline-offset: 4px;
+  position: relative;
+  z-index: 1;
+}
+
+/* Person chips (participant picker) ------------------------------------------- */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.chip {
+  position: relative;
+}
+
+.chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.chip__face {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 6px var(--s3) 6px 6px;
+  margin: 2px;
+  background: var(--mint-50);
+  color: var(--cocoa);
+  font-weight: 700;
+  box-shadow:
+    0 -2px 0 0 var(--cocoa),
+    -2px 0 0 0 var(--cocoa),
+    2px 0 0 0 var(--cocoa),
+    0 2px 0 0 var(--cocoa),
+    0 6px 0 0 var(--mint-400),
+    -2px 6px 0 0 var(--cocoa),
+    2px 6px 0 0 var(--cocoa),
+    0 8px 0 0 var(--cocoa);
+  transition: transform 220ms var(--spring);
+}
+
+.chip__token {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: var(--mint-300);
+  color: var(--cocoa);
+  font-family: var(--font-text);
+  font-weight: 800;
+  font-size: var(--t-sm);
+}
+
+.chip__check {
+  opacity: 0;
+  transform: scale(0.4);
+  transition: transform 260ms var(--spring), opacity 120ms linear;
+}
+
+.chip input:hover + .chip__face {
+  transform: translateY(-2px);
+}
+
+.chip input:active + .chip__face {
+  transform: translateY(4px);
+}
+
+.chip input:checked + .chip__face {
+  background: var(--gold-hi);
+}
+
+.chip input:checked + .chip__face .chip__token {
+  background: var(--gold);
+}
+
+.chip input:checked + .chip__face .chip__check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.chip input:focus-visible + .chip__face {
+  outline: 4px solid var(--gold);
+  outline-offset: 6px;
+}
+
+/* Definition stats ---------------------------------------------------------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  margin: 0;
+}
+
+.stats > div {
+  min-width: 0;
+}
+
+.stats dt {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  color: var(--cocoa-2);
+  line-height: 1.4;
+}
+
+.stats dd {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--t-lg);
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 519px) {
+  .stats {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .stats > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--s3);
+  }
+  .stats dt {
+    font-size: var(--t-sm);
+  }
+  .stats dd {
+    font-size: var(--t-md);
+    white-space: nowrap;
+  }
+}
+
+/* Modal dialog (native <dialog>) -------------------------------------------- */
+.modal {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(520px, calc(100vw - 32px));
+  width: 100%;
+  overflow: visible;
+}
+
+.modal::backdrop {
+  background: rgb(6 18 15 / 0.72);
+}
+
+.modal[open] .dialog-box {
+  animation: modal-pop 320ms var(--spring) both;
+}
+
+.dialog-box {
+  --depth: 12px;
+  padding: var(--s5);
+  box-shadow:
+    inset 0 var(--px) 0 0 var(--bevel-hi),
+    inset 0 calc(var(--px) * -1) 0 0 var(--bevel-lo),
+    0 calc(var(--px) * -1) 0 0 var(--mint-100),
+    calc(var(--px) * -1) 0 0 0 var(--mint-100),
+    var(--px) 0 0 0 var(--mint-100),
+    0 var(--px) 0 0 var(--mint-100),
+    0 calc(var(--px) * -2) 0 0 var(--cocoa),
+    calc(var(--px) * -2) 0 0 0 var(--cocoa),
+    calc(var(--px) * 2) 0 0 0 var(--cocoa),
+    0 calc(var(--px) * 2) 0 0 var(--cocoa),
+    0 var(--depth) 0 0 var(--depth-color),
+    var(--shadow-floating);
+}
+
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Skeleton loader blocks ---------------------------------------------------- */
+.skeleton {
+  background: var(--mint-200);
+  animation: skel 1.2s steps(2, jump-none) infinite;
+}
+
+@keyframes skel {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+:root[data-motion="reduced"] {
+  .skeleton {
+    animation: none;
+  }
+  .btn__face,
+  .chip__face,
+  .segmented__opt span,
+  .link > svg {
+    transition: none;
+  }
+  .modal[open] .dialog-box {
+    animation: none;
+  }
+}
+
+.tag--cancelled {
+  background: var(--cocoa-2);
+  color: var(--mint-100);
+}

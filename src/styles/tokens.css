@@ -1,0 +1,81 @@
+/* ==========================================================================
+   Tropang Pochi — design tokens
+   Palette derives from Pochi's own colors (brand_assets/README.md): the world is
+   a dusk pine meadow so his caramel fur and gold coin glow; teal + gold stay
+   reserved for interactive accents, exactly like his wallet, leaf sprout and coin.
+   ========================================================================== */
+:root {
+  /* World (deep pine dusk) */
+  --pine-950: #0d201b;
+  --pine-900: #12302a;
+  --pine-800: #183d34;
+  --pine-700: #214c40;
+  --pine-600: #2b5b4c;
+
+  /* Pochi accessory teal — primary interactive */
+  --teal: #39715e;
+  --teal-hi: #63a58a;
+  --teal-lo: #2a5547;
+  --teal-deep: #1f4136;
+
+  /* Paper (pale celadon panels) */
+  --mint-50: #f3f8ee;
+  --mint-100: #e4efda;
+  --mint-200: #d0e2c4;
+  --mint-300: #b3cfa6;
+  --mint-400: #8fb488;
+
+  /* Pochi's body + ink */
+  --cocoa: #4a3328;
+  --cocoa-2: #6b4d3d;
+  --cocoa-3: #8a6a57;
+  --caramel: #c58d56;
+  --caramel-lo: #a56e46;
+  --blush: #ea9a86;
+
+  /* Coin gold */
+  --gold: #f0bc50;
+  --gold-hi: #ffe3a1;
+  --gold-lo: #b8842c;
+  --gold-deep: #8a5f1c;
+
+  /* Overdue — a ripe berry, never the only status signal */
+  --berry: #b43f5a;
+  --berry-hi: #e48298;
+  --berry-lo: #7c2a3e;
+
+  /* One UI "art pixel" and the spacing scale (all multiples of 4) */
+  --px: 4px;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+  --s9: 96px;
+
+  /* Type */
+  --font-display: var(--font-pixel), "Courier New", monospace;
+  --font-text: var(--font-rounded), system-ui, sans-serif;
+  --t-xs: 0.8125rem;  /* 13 */
+  --t-sm: 0.875rem;   /* 14 */
+  --t-md: 1rem;       /* 16 */
+  --t-lg: 1.25rem;    /* 20 */
+  --t-xl: 1.5625rem;  /* 25 */
+  --t-2xl: 1.9375rem; /* 31 */
+  --t-3xl: 2.4375rem; /* 39 */
+  --t-4xl: 3.0625rem; /* 49 */
+
+  /* Motion: springy UI, stepped sprites */
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-soft: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Elevation: base (world) → raised (panels) → floating (dialogs, overlay) */
+  --shadow-raised: 0 24px 32px -18px rgb(6 20 16 / 0.65), 0 8px 12px -6px rgb(6 20 16 / 0.35);
+  --shadow-floating: 0 40px 64px -24px rgb(4 14 12 / 0.75), 0 16px 24px -12px rgb(240 188 80 / 0.12);
+
+  color-scheme: dark;
+}

@@ -1,0 +1,477 @@
+import "server-only";
+import type pg from "pg";
+import { getConfig } from "../config";
+import { isUniqueViolation, withSnapshot, withTransaction } from "../db";
+import { ApiError } from "../http";
+import { sha256, safeEqual } from "../auth/tokens";
+import { DATE_KEY, TIMESTAMP_KEY, decodeCursor, encodeCursor } from "../cursor";
+import type { CreateRequestInput } from "../validation";
+import { checkCustomSplit, evenSplit, sortUserIds, type Allocation } from "@/shared/split";
+import type {
+  MySummary,
+  PayCard,
+  PayableList,
+  Participant,
+  PaymentEntry,
+  RequestDetail,
+  RequestList,
+  Tab,
+  TabCounts,
+} from "@/shared/dto";
+
+// ---------------------------------------------------------------------------
+// Shared query pieces. Status comes from the pay_status() SQL function and the
+// request_balances view, so counts, filters, details and POST PAY share one rule.
+// $1 is always the application timezone.
+// ---------------------------------------------------------------------------
+const STATUS_CTE = `
+  WITH bt AS (SELECT (CURRENT_TIMESTAMP AT TIME ZONE $1)::date AS today),
+  s AS (
+    SELECT rb.*, pay_status(rb.all_settled, rb.due_date, bt.today, rb.cancelled_at IS NOT NULL) AS status
+    FROM request_balances rb CROSS JOIN bt
+  )`;
+
+const CARD_SELECT = `
+  SELECT s.request_id AS id, s.pay_name, s.description, s.due_date, s.currency,
+         s.total_amount_minor, s.paid_minor, s.remaining_minor, s.status,
+         s.settled_count, s.participant_count, s.settled_at, s.settled_at::text AS settled_at_key,
+         s.split_mode, s.created_at, s.created_by, s.cancelled_at, s.cancelled_at::text AS cancelled_at_key,
+         u.display_name AS creator_name, cu.display_name AS cancelled_by_name,
+         my.allocation_id AS my_allocation_id, my.allocated_amount_minor AS my_allocated,
+         my.paid_minor AS my_paid, my.remaining_minor AS my_remaining
+    FROM s
+    JOIN users u ON u.id = s.created_by
+    LEFT JOIN users cu ON cu.id = s.cancelled_by
+    LEFT JOIN allocation_balances my ON my.request_id = s.request_id AND my.user_id = $2`;
+
+type CardRow = {
+  id: string;
+  pay_name: string;
+  description: string;
+  due_date: string;
+  currency: string;
+  total_amount_minor: string;
+  paid_minor: string;
+  remaining_minor: string;
+  status: Tab;
+  settled_count: number;
+  participant_count: number;
+  settled_at: Date | null;
+  settled_at_key: string | null;
+  split_mode: "even" | "custom";
+  created_at: Date;
+  created_by: string;
+  cancelled_at: Date | null;
+  cancelled_at_key: string | null;
+  cancelled_by_name: string | null;
+  creator_name: string;
+  my_allocation_id: string | null;
+  my_allocated: string | null;
+  my_paid: string | null;
+  my_remaining: string | null;
+};
+
+const PREVIEW_CHARS = 160;
+
+function toCard(r: CardRow): PayCard {
+  const desc = r.description;
+  return {
+    id: r.id,
+    payName: r.pay_name,
+    descriptionPreview: [...desc].length > PREVIEW_CHARS ? [...desc].slice(0, PREVIEW_CHARS).join("").trimEnd() + "…" : desc,
+    creatorName: r.creator_name,
+    dueDate: r.due_date,
+    currency: r.currency.trim(),
+    totalMinor: r.total_amount_minor,
+    paidMinor: r.paid_minor,
+    remainingMinor: r.remaining_minor,
+    status: r.status,
+    settledCount: r.settled_count,
+    participantCount: r.participant_count,
+    settledAt: r.settled_at ? r.settled_at.toISOString() : null,
+    createdAt: r.created_at.toISOString(),
+    cancelledAt: r.cancelled_at ? r.cancelled_at.toISOString() : null,
+    cancelledByName: r.cancelled_by_name,
+    myShare: r.my_allocation_id
+      ? {
+          allocationId: r.my_allocation_id,
+          allocatedMinor: r.my_allocated!,
+          paidMinor: r.my_paid!,
+          remainingMinor: r.my_remaining!,
+        }
+      : null,
+  };
+}
+
+async function businessDate(c: pg.PoolClient, tz: string): Promise<string> {
+  const { rows } = await c.query<{ d: string }>(`SELECT to_char((CURRENT_TIMESTAMP AT TIME ZONE $1)::date, 'YYYY-MM-DD') AS d`, [tz]);
+  return rows[0]!.d;
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard list
+// ---------------------------------------------------------------------------
+export type RequestFilter = { from: string | null; to: string | null; userId: string | null };
+export const NO_FILTER: RequestFilter = { from: null, to: null, userId: null };
+
+function isFiltered(f: RequestFilter) {
+  return f.from !== null || f.to !== null || f.userId !== null;
+}
+
+/** SQL conditions on `s` for a filter; pushes its values onto params. Dates compare the
+ *  request's posted date in the application timezone ($1). The person filter matches
+ *  requests they posted or have a share in. */
+function filterSql(f: RequestFilter, params: unknown[]): string {
+  const parts: string[] = [];
+  if (f.from) {
+    params.push(f.from);
+    parts.push(`(s.created_at AT TIME ZONE $1)::date >= $${params.length}::date`);
+  }
+  if (f.to) {
+    params.push(f.to);
+    parts.push(`(s.created_at AT TIME ZONE $1)::date <= $${params.length}::date`);
+  }
+  if (f.userId) {
+    params.push(f.userId);
+    const p = `$${params.length}::uuid`;
+    parts.push(`(s.created_by = ${p} OR EXISTS (SELECT 1 FROM request_allocations fa WHERE fa.request_id = s.request_id AND fa.user_id = ${p}))`);
+  }
+  return parts.map((x) => ` AND ${x}`).join("");
+}
+
+export async function listRequests(
+  viewerId: string,
+  tab: Tab,
+  rawCursor: string | null,
+  limit: number,
+  filter: RequestFilter = NO_FILTER,
+): Promise<RequestList> {
+  const { timezone } = getConfig();
+  const filtered = isFiltered(filter);
+  const scope = `tab:${tab}:${filter.from ?? ""}:${filter.to ?? ""}:${filter.userId ?? ""}`;
+  // A cursor from another tab or filter is rejected, never reinterpreted.
+  const byTime = tab === "paid" || tab === "cancelled";
+  const cursor = decodeCursor(rawCursor, scope, byTime ? TIMESTAMP_KEY : DATE_KEY);
+
+  return withSnapshot(async (c) => {
+    const today = await businessDate(c, timezone);
+
+    const countParams: unknown[] = [timezone];
+    const countWhere = filterSql(filter, countParams);
+    const countRows = await c.query<{ status: Tab; n: number }>(
+      `${STATUS_CTE} SELECT status, COUNT(*)::int AS n FROM s WHERE TRUE ${countWhere} GROUP BY status`,
+      countParams,
+    );
+    const counts: TabCounts = { active: 0, overdue: 0, paid: 0, cancelled: 0 };
+    for (const r of countRows.rows) counts[r.status] = r.n;
+
+    const mineRow = await c.query<{ owed: string; open_count: number; overdue_count: number }>(
+      `${STATUS_CTE}
+       SELECT COALESCE(SUM(ab.remaining_minor), 0)::bigint AS owed,
+              COUNT(*)::int AS open_count,
+              (COUNT(*) FILTER (WHERE s.status = 'overdue'))::int AS overdue_count
+         FROM s JOIN allocation_balances ab ON ab.request_id = s.request_id AND ab.user_id = $2
+        WHERE s.status IN ('active', 'overdue') AND ab.remaining_minor > 0`,
+      [timezone, viewerId],
+    );
+    const m = mineRow.rows[0]!;
+    const mine: MySummary = { owedMinor: m.owed, openCount: m.open_count, overdueCount: m.overdue_count };
+
+    const params: unknown[] = [timezone, viewerId, tab, limit + 1];
+    let keyset = "";
+    if (cursor) {
+      params.push(cursor.key, cursor.id);
+      keyset =
+        tab === "paid"
+          ? `AND (s.created_at < $5::timestamptz OR (s.created_at = $5::timestamptz AND s.request_id > $6::uuid))`
+          : tab === "cancelled"
+            ? `AND (s.cancelled_at < $5::timestamptz OR (s.cancelled_at = $5::timestamptz AND s.request_id > $6::uuid))`
+            : `AND (s.due_date, s.request_id) > ($5::date, $6::uuid)`;
+    }
+    const where = filterSql(filter, params);
+    // Paid: newest posted first (the date the request was made), not completion time.
+    // Cancelled: most recently cancelled first.
+    const order =
+      tab === "paid"
+        ? `s.created_at DESC, s.request_id ASC`
+        : tab === "cancelled"
+          ? `s.cancelled_at DESC, s.request_id ASC`
+          : `s.due_date ASC, s.request_id ASC`;
+
+    const { rows } = await c.query<CardRow & { created_at_key: string }>(
+      `${STATUS_CTE} ${CARD_SELECT.replace("s.created_at,", "s.created_at, s.created_at::text AS created_at_key,")}
+        WHERE s.status = $3 ${keyset} ${where} ORDER BY ${order} LIMIT $4`,
+      params,
+    );
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const nextCursor =
+      rows.length > limit && last
+        ? encodeCursor({
+            scope,
+            key: tab === "paid" ? last.created_at_key : tab === "cancelled" ? last.cancelled_at_key! : last.due_date,
+            id: last.id,
+          })
+        : null;
+
+    return {
+      tab,
+      cards: page.map(toCard),
+      counts,
+      mine,
+      businessDate: today,
+      timezone,
+      nextCursor,
+      filtered,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Detail
+// ---------------------------------------------------------------------------
+export async function getRequestDetail(viewerId: string, requestId: string, rawHistoryCursor: string | null = null): Promise<RequestDetail> {
+  const { timezone } = getConfig();
+  const historyCursor = decodeCursor(rawHistoryCursor, `history:${requestId}`, TIMESTAMP_KEY);
+  const HISTORY_PAGE = 20;
+
+  return withSnapshot(async (c) => {
+    const today = await businessDate(c, timezone);
+    const { rows } = await c.query<CardRow>(`${STATUS_CTE} ${CARD_SELECT} WHERE s.request_id = $3`, [timezone, viewerId, requestId]);
+    const row = rows[0];
+    if (!row) throw new ApiError(404, "NOT_FOUND", "That request does not exist.");
+
+    const parts = await c.query<{
+      user_id: string;
+      display_name: string;
+      allocated_amount_minor: string;
+      paid_minor: string;
+      remaining_minor: string;
+    }>(
+      `SELECT ab.user_id, u.display_name, ab.allocated_amount_minor, ab.paid_minor, ab.remaining_minor
+         FROM allocation_balances ab JOIN users u ON u.id = ab.user_id
+        WHERE ab.request_id = $1
+        ORDER BY u.display_name, ab.user_id`,
+      [requestId],
+    );
+
+    const hParams: unknown[] = [requestId, HISTORY_PAGE + 1];
+    let hKeyset = "";
+    if (historyCursor) {
+      hParams.push(historyCursor.key, historyCursor.id);
+      hKeyset = `AND (p.recorded_at, p.id) < ($3::timestamptz, $4::uuid)`;
+    }
+    const hist = await c.query<{ id: string; payer_name: string; amount_minor: string; recorded_at: Date; k: string }>(
+      `SELECT p.id, u.display_name AS payer_name, p.amount_minor, p.recorded_at, p.recorded_at::text AS k
+         FROM payments p
+         JOIN request_allocations a ON a.id = p.allocation_id
+         JOIN users u ON u.id = p.payer_user_id
+        WHERE a.request_id = $1 ${hKeyset}
+        ORDER BY p.recorded_at DESC, p.id DESC
+        LIMIT $2`,
+      hParams,
+    );
+    const page = hist.rows.slice(0, HISTORY_PAGE);
+    const last = page[page.length - 1];
+
+    const participants: Participant[] = parts.rows.map((p) => ({
+      userId: p.user_id,
+      displayName: p.display_name,
+      allocatedMinor: p.allocated_amount_minor,
+      paidMinor: p.paid_minor,
+      remainingMinor: p.remaining_minor,
+      isMe: p.user_id === viewerId,
+    }));
+    const history: PaymentEntry[] = page.map((h) => ({
+      id: h.id,
+      payerName: h.payer_name,
+      amountMinor: h.amount_minor,
+      recordedAt: h.recorded_at.toISOString(),
+    }));
+
+    return {
+      ...toCard(row),
+      description: row.description,
+      splitMode: row.split_mode,
+      canCancel: row.created_by === viewerId && (row.status === "active" || row.status === "overdue"),
+      businessDate: today,
+      participants,
+      history,
+      historyNextCursor:
+        hist.rows.length > HISTORY_PAGE && last ? encodeCursor({ scope: `history:${requestId}`, key: last.k, id: last.id }) : null,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Cancel: only the creator, only while Active or Overdue. Appends one immutable
+// cancellation row; recorded payments stay. Locks the request row first, like payments
+// do, so a cancel and a payment on the same request serialize.
+// ---------------------------------------------------------------------------
+export async function cancelRequest(viewerId: string, requestId: string): Promise<{ replayed: boolean }> {
+  return withTransaction(async (c) => {
+    const req = await c.query<{ created_by: string }>(`SELECT created_by FROM pay_requests WHERE id = $1 FOR UPDATE`, [requestId]);
+    const row = req.rows[0];
+    if (!row) throw new ApiError(404, "NOT_FOUND", "That request does not exist.");
+    if (row.created_by !== viewerId) {
+      throw new ApiError(403, "NOT_YOUR_REQUEST", "Only the person who posted this request can cancel it.");
+    }
+    const already = await c.query(`SELECT 1 FROM request_cancellations WHERE request_id = $1`, [requestId]);
+    if (already.rowCount) return { replayed: true }; // cancelling twice is harmless
+    const settled = await c.query<{ all_settled: boolean }>(`SELECT all_settled FROM request_balances WHERE request_id = $1`, [requestId]);
+    if (settled.rows[0]?.all_settled) {
+      throw new ApiError(409, "ALREADY_PAID", "This request is already fully paid, so it can't be cancelled.");
+    }
+    await c.query(`INSERT INTO request_cancellations (request_id, cancelled_by) VALUES ($1, $2)`, [requestId, viewerId]);
+    return { replayed: false };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// POST PAY eligibility: the caller's own outstanding shares on Active/Overdue requests.
+// Overdue sort before Active automatically: their due dates are all earlier.
+// ---------------------------------------------------------------------------
+export async function listPayable(viewerId: string, rawCursor: string | null, limit: number): Promise<PayableList> {
+  const { timezone } = getConfig();
+  const cursor = decodeCursor(rawCursor, "payable", DATE_KEY);
+  return withSnapshot(async (c) => {
+    const today = await businessDate(c, timezone);
+    const params: unknown[] = [timezone, viewerId, limit + 1];
+    let keyset = "";
+    if (cursor) {
+      params.push(cursor.key, cursor.id);
+      keyset = `AND (s.due_date, s.request_id) > ($4::date, $5::uuid)`;
+    }
+    const { rows } = await c.query<CardRow>(
+      `${STATUS_CTE} ${CARD_SELECT}
+        WHERE s.status IN ('active', 'overdue') AND my.remaining_minor > 0 ${keyset}
+        ORDER BY s.due_date ASC, s.request_id ASC
+        LIMIT $3`,
+      params,
+    );
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    // Independent of cursor/limit so the POST PAY "total you owe" covers every open share.
+    const owed = await c.query<{ owed: string; n: number }>(
+      `${STATUS_CTE}
+       SELECT COALESCE(SUM(my.remaining_minor), 0)::bigint::text AS owed, COUNT(*)::int AS n
+         FROM s JOIN allocation_balances my ON my.request_id = s.request_id AND my.user_id = $2
+        WHERE s.status IN ('active', 'overdue') AND my.remaining_minor > 0`,
+      [timezone, viewerId],
+    );
+    return {
+      cards: page.map(toCard),
+      businessDate: today,
+      timezone,
+      nextCursor: rows.length > limit && last ? encodeCursor({ scope: "payable", key: last.due_date, id: last.id }) : null,
+      totalOwedMinor: owed.rows[0]!.owed,
+      openShareCount: owed.rows[0]!.n,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Create (ARCHITECTURE.md §9.1): atomic, idempotent, participants locked in ID order.
+// ---------------------------------------------------------------------------
+function canonicalPayload(input: CreateRequestInput): Buffer {
+  const participants =
+    input.splitMode === "even"
+      ? sortUserIds(input.participantIds)
+      : [...input.allocations]
+          .map((a) => ({ userId: a.userId.toLowerCase(), amountMinor: a.amountMinor }))
+          .sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+  return sha256(
+    JSON.stringify({
+      payName: input.payName,
+      description: input.description,
+      dueDate: input.dueDate,
+      totalAmountMinor: input.totalAmountMinor,
+      splitMode: input.splitMode,
+      participants,
+    }),
+  );
+}
+
+function computeAllocations(input: CreateRequestInput): Allocation[] {
+  const total = BigInt(input.totalAmountMinor);
+  if (input.splitMode === "even") {
+    const ids = sortUserIds(input.participantIds);
+    if (new Set(ids).size !== ids.length) {
+      throw new ApiError(422, "DUPLICATE_PARTICIPANT", "Each person can only be added once.", { participantIds: "Remove duplicates." });
+    }
+    const res = evenSplit(total, ids);
+    if (!res.ok) throw new ApiError(422, "SPLIT_TOO_SMALL", res.error, { totalAmountMinor: res.error });
+    return res.allocations;
+  }
+  const res = checkCustomSplit(
+    total,
+    input.allocations.map((a) => ({ userId: a.userId, amountMinor: BigInt(a.amountMinor) })),
+  );
+  if (!res.ok) throw new ApiError(422, "ALLOCATION_MISMATCH", res.error, { allocations: res.error });
+  return res.allocations;
+}
+
+async function findByCreationKey(c: pg.PoolClient | pg.Pool, creatorId: string, key: string) {
+  const { rows } = await c.query<{ id: string; creation_payload_hash: Buffer }>(
+    `SELECT id, creation_payload_hash FROM pay_requests WHERE created_by = $1 AND creation_key = $2`,
+    [creatorId, key],
+  );
+  return rows[0] ?? null;
+}
+
+function replayOrConflict(existing: { id: string; creation_payload_hash: Buffer }, hash: Buffer) {
+  if (safeEqual(existing.creation_payload_hash, hash)) return { id: existing.id, replayed: true };
+  throw new ApiError(
+    409,
+    "IDEMPOTENCY_KEY_REUSED",
+    "This submission key was already used for a different request. Start a new request to continue.",
+  );
+}
+
+export async function createRequest(creatorId: string, input: CreateRequestInput, key: string) {
+  const { currency } = getConfig();
+  const hash = canonicalPayload(input);
+  const allocations = computeAllocations(input);
+
+  try {
+    return await withTransaction(async (c) => {
+      const existing = await findByCreationKey(c, creatorId, key);
+      if (existing) return replayOrConflict(existing, hash);
+
+      // Lock participants in deterministic order; a concurrent deactivation must wait for us.
+      const ids = allocations.map((a) => a.userId);
+      const users = await c.query<{ id: string; is_active: boolean }>(
+        `SELECT id, is_active FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
+        [ids],
+      );
+      const active = new Set(users.rows.filter((u) => u.is_active).map((u) => u.id));
+      const missing = ids.filter((id) => !active.has(id));
+      if (missing.length > 0) {
+        throw new ApiError(422, "INVALID_PARTICIPANT", "Someone you chose can no longer be added. Refresh the list and choose again.", {
+          participantIds: "Choose active members only.",
+        });
+      }
+
+      const req = await c.query<{ id: string }>(
+        `INSERT INTO pay_requests (created_by, pay_name, description, due_date, total_amount_minor, currency, split_mode, creation_key, creation_payload_hash)
+         VALUES ($1, $2, $3, $4::date, $5::bigint, $6, $7, $8, $9)
+         RETURNING id`,
+        [creatorId, input.payName, input.description, input.dueDate, input.totalAmountMinor, currency, input.splitMode, key, hash],
+      );
+      const requestId = req.rows[0]!.id;
+      await c.query(
+        `INSERT INTO request_allocations (request_id, user_id, allocated_amount_minor)
+         SELECT $1, u, a FROM unnest($2::uuid[], $3::bigint[]) AS t(u, a)`,
+        [requestId, ids, allocations.map((a) => a.amountMinor.toString())],
+      );
+      return { id: requestId, replayed: false };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err, "pay_requests_creation_key_unique")) {
+      // A concurrent duplicate won. Read the committed winner in a fresh transaction.
+      const winner = await withTransaction((c) => findByCreationKey(c, creatorId, key));
+      if (winner) return replayOrConflict(winner, hash);
+    }
+    throw err;
+  }
+}

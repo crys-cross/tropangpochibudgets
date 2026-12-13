@@ -1,0 +1,663 @@
+/* ==========================================================================
+   Page-change overlay. A grid of pixel tiles closes over the old page while
+   Pochi performs a routine for the destination, then the tiles open on the
+   new page. Sprites move in chunky steps(); only transform/opacity animate.
+   ========================================================================== */
+.tx {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: progress;
+}
+
+.tx[data-phase="reveal"] {
+  pointer-events: none;
+}
+
+/* Tiles ------------------------------------------------------------------- */
+.tx__tiles {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--tile));
+  grid-auto-rows: var(--tile);
+}
+
+.tx__tile {
+  display: block;
+  background: var(--pine-900);
+  box-shadow: inset 0 4px 0 0 rgb(99 165 138 / 0.07);
+  transform: scale(0);
+}
+
+.tx__tile[data-alt="1"] {
+  background: #153530;
+}
+
+.tx[data-phase="cover"] .tx__tile {
+  animation: tile-in 220ms steps(4, jump-end) var(--din) both;
+}
+
+.tx[data-phase="hold"] .tx__tile {
+  transform: scale(1.04);
+}
+
+.tx[data-phase="reveal"] .tx__tile {
+  animation: tile-out 240ms steps(4, jump-end) var(--dout) both;
+}
+
+@keyframes tile-in {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes tile-out {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(0);
+  }
+}
+
+/* Stage + actor ----------------------------------------------------------- */
+.tx__stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  pointer-events: none;
+}
+
+.tx__actor {
+  position: relative;
+  width: 256px;
+  height: 256px;
+}
+
+.tx__body {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 96%;
+}
+
+.tx__pochi {
+  width: 256px;
+  height: 256px;
+}
+
+.tx__label {
+  font-family: var(--font-display);
+  font-size: var(--t-2xl);
+  font-weight: 700;
+  color: var(--gold-hi);
+  letter-spacing: 0.01em;
+  text-shadow:
+    0 3px 0 var(--cocoa),
+    3px 0 0 var(--cocoa),
+    -3px 0 0 var(--cocoa),
+    0 -3px 0 var(--cocoa),
+    3px 3px 0 var(--cocoa),
+    -3px 3px 0 var(--cocoa),
+    0 8px 0 rgb(6 18 15 / 0.5);
+  opacity: 0;
+}
+
+.tx[data-phase="cover"] .tx__label {
+  animation: label-in 260ms var(--spring) 260ms both;
+}
+
+.tx[data-phase="hold"] .tx__label {
+  opacity: 1;
+}
+
+.tx[data-phase="reveal"] .tx__label {
+  animation: label-out 160ms linear both;
+}
+
+.tx--reveal-only[data-phase="reveal"] .tx__label {
+  display: none;
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes label-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* Props hidden unless a routine uses them */
+.tx__dust,
+.tx__hatcoin,
+.tx__z {
+  position: absolute;
+  opacity: 0;
+}
+
+/* --- Run (left / right) ---------------------------------------------------- */
+.tx--run-left .tx__body,
+.tx--run-right .tx__body {
+  animation: hop 300ms steps(3, jump-none) infinite;
+}
+
+.tx--run-right .tx__pochi {
+  transform: scaleX(-1);
+}
+
+@keyframes hop {
+  0% {
+    transform: translateY(0) scale(1.05, 0.94);
+  }
+  50% {
+    transform: translateY(-22px) scale(0.97, 1.04);
+  }
+  100% {
+    transform: translateY(0) scale(1.05, 0.94);
+  }
+}
+
+.tx--run-left[data-phase="cover"] .tx__actor {
+  animation: from-right 560ms linear both;
+}
+.tx--run-left[data-phase="reveal"] .tx__actor {
+  animation: to-left 620ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
+}
+.tx--run-right[data-phase="cover"] .tx__actor {
+  animation: from-left 560ms linear both;
+}
+.tx--run-right[data-phase="reveal"] .tx__actor {
+  animation: to-right 620ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
+}
+
+@keyframes from-right {
+  from {
+    transform: translateX(calc(50vw + 160px));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes to-left {
+  to {
+    transform: translateX(calc(-50vw - 160px));
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(calc(-50vw - 160px));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes to-right {
+  to {
+    transform: translateX(calc(50vw + 160px));
+  }
+}
+
+/* Dust kicked up behind the feet */
+.tx__dust {
+  width: 12px;
+  height: 12px;
+  top: 228px;
+  left: 176px;
+  background: var(--mint-200);
+  box-shadow: 0 0 0 3px var(--cocoa);
+}
+.tx--run-right .tx__dust {
+  left: 68px;
+}
+.tx--run-left .tx__dust,
+.tx--run-right .tx__dust {
+  animation: puff-left 420ms steps(4, jump-none) infinite;
+}
+.tx--run-right .tx__dust {
+  animation-name: puff-right;
+}
+.tx__dust--2 {
+  animation-delay: 140ms !important;
+  top: 236px;
+}
+.tx__dust--3 {
+  animation-delay: 280ms !important;
+  top: 222px;
+}
+
+@keyframes puff-left {
+  0% {
+    opacity: 0.9;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(40px, -18px) scale(0.3);
+  }
+}
+@keyframes puff-right {
+  0% {
+    opacity: 0.9;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-40px, -18px) scale(0.3);
+  }
+}
+
+/* Coins collected along the run */
+.tx__pickup {
+  position: absolute;
+  top: calc(50% + 24px);
+  translate: -50% 0;
+  filter: drop-shadow(0 4px 0 rgb(6 18 15 / 0.45));
+}
+
+.tx__pickup-spin {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 36px;
+  animation: coin-spin 720ms steps(1, end) infinite;
+}
+
+.tx__pickup-face,
+.tx__pickup-edge {
+  position: absolute;
+  inset: 0;
+}
+
+.tx__pickup-face {
+  animation: coin-face 720ms steps(1, end) infinite;
+}
+
+.tx__pickup-edge {
+  opacity: 0;
+  animation: coin-edge 720ms steps(1, end) infinite;
+}
+
+@keyframes coin-spin {
+  0% {
+    transform: scaleX(1);
+  }
+  25% {
+    transform: scaleX(0.6);
+  }
+  50% {
+    transform: scaleX(1);
+  }
+  75% {
+    transform: scaleX(-0.6);
+  }
+}
+@keyframes coin-face {
+  0%,
+  37% {
+    opacity: 1;
+  }
+  38%,
+  62% {
+    opacity: 0;
+  }
+  63% {
+    opacity: 1;
+  }
+}
+@keyframes coin-edge {
+  0%,
+  37% {
+    opacity: 0;
+  }
+  38%,
+  62% {
+    opacity: 1;
+  }
+  63% {
+    opacity: 0;
+  }
+}
+
+.tx[data-phase="cover"] .tx__pickup--in {
+  animation: collect 420ms var(--spring) var(--at) both;
+}
+.tx[data-phase="hold"] .tx__pickup--in,
+.tx[data-phase="reveal"] .tx__pickup--in {
+  opacity: 0;
+}
+.tx[data-phase="cover"] .tx__pickup--out {
+  animation: coin-appear 240ms var(--spring) 200ms both;
+}
+.tx[data-phase="reveal"] .tx__pickup--out {
+  animation: collect 420ms var(--spring) var(--at) both;
+}
+
+@keyframes coin-appear {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes collect {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-44px) scale(1.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-80px) scale(0.4);
+  }
+}
+
+/* --- Drop-in: lands from the sky, the coin pops off his head --------------- */
+.tx--drop-in[data-phase="cover"] .tx__actor {
+  animation: drop 560ms both;
+}
+.tx--drop-in[data-phase="cover"] .tx__body {
+  animation: land-squash 560ms both;
+}
+.tx--drop-in[data-phase="hold"] .tx__body {
+  animation: idle-bob 640ms steps(2, jump-none) infinite;
+}
+.tx--drop-in[data-phase="reveal"] .tx__actor {
+  animation: launch 620ms both;
+}
+.tx--drop-in[data-phase="reveal"] .tx__body {
+  animation: crouch 620ms both;
+}
+
+/* Sits over the coin on Pochi's head (sprite pixels 96 to 152 across, 16 to 68 down). */
+.tx__hatcoin {
+  left: 104px;
+  top: 14px;
+}
+.tx--drop-in[data-phase="hold"] .tx__hatcoin,
+.tx--drop-in[data-phase="reveal"] .tx__hatcoin {
+  animation: hatcoin 700ms var(--spring) both;
+}
+
+@keyframes drop {
+  0% {
+    transform: translateY(-80vh);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  62% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1);
+  }
+  78% {
+    transform: translateY(-36px);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  90% {
+    transform: translateY(0);
+  }
+  95% {
+    transform: translateY(-8px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes land-squash {
+  0%,
+  58% {
+    transform: scale(0.94, 1.08);
+  }
+  64% {
+    transform: scale(1.14, 0.84);
+  }
+  74% {
+    transform: scale(0.97, 1.04);
+  }
+  90% {
+    transform: scale(1.06, 0.94);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes launch {
+  0%,
+  30% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.8, 0.2);
+  }
+  100% {
+    transform: translateY(-95vh);
+  }
+}
+@keyframes crouch {
+  0% {
+    transform: none;
+  }
+  25% {
+    transform: scale(1.12, 0.86);
+  }
+  40% {
+    transform: scale(0.9, 1.14);
+  }
+  100% {
+    transform: scale(0.92, 1.1);
+  }
+}
+@keyframes idle-bob {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes hatcoin {
+  0% {
+    opacity: 0;
+    transform: translateY(24px) scale(0.6);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-64px) scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-48px) scale(1);
+  }
+}
+
+/* --- Peek: pops up from below and looks around ----------------------------- */
+.tx--peek[data-phase="cover"] .tx__actor {
+  animation: rise 560ms var(--spring) 80ms both;
+}
+.tx--peek[data-phase="hold"] .tx__pochi {
+  animation: look-around 900ms steps(1, end) infinite;
+}
+.tx--peek[data-phase="reveal"] .tx__actor {
+  animation: sink 520ms cubic-bezier(0.6, -0.4, 0.9, 0.5) both;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(70vh);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes sink {
+  to {
+    transform: translateY(75vh);
+  }
+}
+@keyframes look-around {
+  0% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(-1);
+  }
+}
+
+/* --- Snooze: settles, dozes off, Zs drift up ------------------------------ */
+.tx--snooze[data-phase="cover"] .tx__actor {
+  animation: settle 520ms var(--spring-soft) 120ms both;
+}
+.tx--snooze[data-phase="hold"] .tx__body {
+  animation: breathe 1100ms steps(2, jump-none) infinite;
+}
+.tx--snooze[data-phase="reveal"] .tx__actor {
+  animation: doze-off 560ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
+}
+
+.tx__z {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--gold-hi);
+  text-shadow:
+    0 2px 0 var(--cocoa),
+    2px 0 0 var(--cocoa),
+    -2px 0 0 var(--cocoa),
+    0 -2px 0 var(--cocoa);
+}
+.tx__z--1 {
+  left: 196px;
+  top: 40px;
+  font-size: 20px;
+}
+.tx__z--2 {
+  left: 214px;
+  top: 14px;
+  font-size: 26px;
+}
+.tx__z--3 {
+  left: 236px;
+  top: -18px;
+  font-size: 34px;
+}
+.tx--snooze[data-phase="cover"] .tx__z,
+.tx--snooze[data-phase="hold"] .tx__z {
+  animation: zed 1500ms steps(6, jump-none) infinite;
+}
+.tx--snooze .tx__z--2 {
+  animation-delay: 300ms !important;
+}
+.tx--snooze .tx__z--3 {
+  animation-delay: 600ms !important;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes breathe {
+  0% {
+    transform: scale(1, 1);
+  }
+  100% {
+    transform: scale(1.03, 0.97);
+  }
+}
+@keyframes doze-off {
+  to {
+    opacity: 0;
+    transform: translateY(70vh);
+  }
+}
+@keyframes zed {
+  0% {
+    opacity: 0;
+    transform: translate(0, 12px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(18px, -36px);
+  }
+}
+
+/* --- Reduced motion: a plain crossfade, nobody runs ------------------------- */
+.tx__fade {
+  position: absolute;
+  inset: 0;
+  background: var(--pine-900);
+}
+.tx--fade[data-phase="cover"] .tx__fade {
+  animation: fade-in 160ms linear both;
+}
+.tx--fade[data-phase="reveal"] .tx__fade {
+  animation: fade-out 200ms linear both;
+}
+.tx__calm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+}
+.tx--fade[data-phase="cover"] .tx__calm {
+  animation: fade-in 160ms linear both;
+}
+.tx--fade[data-phase="reveal"] .tx__calm {
+  animation: fade-out 200ms linear both;
+}
+.tx__label--plain {
+  margin: 0;
+  animation: none !important;
+  opacity: 1;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 599px) {
+  .tx__label {
+    font-size: var(--t-xl);
+  }
+}
