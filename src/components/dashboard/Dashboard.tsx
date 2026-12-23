@@ -6,7 +6,7 @@ import { useAuthFailure } from "@/lib/useAuthFailure";
 import { useLiveRefresh } from "@/lib/useLiveRefresh";
 import { useMoney, useSettings } from "@/lib/settings";
 import { formatCalendarDate } from "@/shared/dates";
-import { TABS, type DirectoryUser, type Me, type RequestList, type Tab } from "@/shared/dto";
+import { TABS, type BalanceLine, type DirectoryUser, type Me, type RequestList, type Tab } from "@/shared/dto";
 import { PayCardView } from "../cards/PayCardView";
 import { PochiAvatar, PochiMascot, type Reaction } from "../Pochi";
 import { Typewriter } from "../Typewriter";
@@ -92,9 +92,11 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
 
   async function loadMore() {
     if (!list.nextCursor) return;
+    const request = reqId.current;
     setLoadingMore(true);
     const res = await api<RequestList>(`/api/requests?tab=${tab}&cursor=${encodeURIComponent(list.nextCursor)}${filterQuery(filter)}`);
     setLoadingMore(false);
+    if (request !== reqId.current) return;
     if (res.ok) setList((prev) => ({ ...res.data, cards: [...prev.cards, ...res.data.cards] }));
     else if (!onAuthFailure(res)) {
       setErrorMsg(res.message);
@@ -120,7 +122,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   }
 
   const userName = filter.userId ? (users?.find((u) => u.id === filter.userId)?.displayName ?? "One person") : null;
-  const short = (d: string) => formatCalendarDate(d, { year: undefined });
+  const short = (d: string) => formatCalendarDate(d);
   const range =
     filter.from && filter.to
       ? filter.from === filter.to
@@ -132,7 +134,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           ? `posted up to ${short(filter.to)}`
           : null;
   const summary =
-    activeFilters > 0 ? [userName ? `With ${userName}` : null, range].filter(Boolean).join(", ").replace(/^posted/, "Posted") : null;
+    activeFilters > 0 ? [userName ? `${userName} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^posted/, "Posted") : null;
 
   return (
     <div className="dash">
@@ -234,6 +236,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
               </span>
             </button>
           </div>
+          {showCards && status === "ready" && list.filtered && <Balances lines={list.balances} tab={tab} />}
           {status === "error" ? (
             <div className="board__state">
               <div className="notice notice--error" role="alert">
@@ -244,7 +247,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
                 <span className="btn__face">Try again</span>
               </button>
             </div>
-          ) : status === "loading" && list.tab !== tab ? (
+          ) : status === "loading" ? (
             <div className="card-grid" aria-label="Loading requests">
               {[0, 1].map((i) => (
                 <div key={i} className="card pay-card pay-card--skeleton">
@@ -328,5 +331,32 @@ function EmptyTab({ tab, overdueCount, onShowOverdue }: { tab: Tab; overdueCount
         ) : null}
       </div>
     </div>
+  );
+}
+
+function Balances({ lines, tab }: { lines: BalanceLine[]; tab: Tab }) {
+  const fmt = useMoney();
+  const sum = (rows: BalanceLine[]) => fmt(rows.reduce((total, r) => total + BigInt(r.amount), 0n));
+  const title = tab === "paid" ? "Total paid" : tab === "cancelled" ? "Cancelled balance · no longer owed" : "Total outstanding";
+  const labels = {
+    outgoing: tab === "paid" ? "Paid to" : tab === "cancelled" ? "Previously owed to" : "To pay",
+    incoming: tab === "paid" ? "Paid by" : tab === "cancelled" ? "Previously owed by" : "Owed by",
+    self: "Own share",
+    everyone: "By requester",
+  };
+  return (
+    <section className="balances" aria-label="Filtered totals">
+      <strong>{title}<span className="num">{sum(lines)}</span></strong>
+      {(["outgoing", "incoming", "self", "everyone"] as const).map((kind) => {
+        const rows = lines.filter((r) => r.kind === kind);
+        if (!rows.length) return null;
+        return (
+          <div key={kind}>
+            <strong>{labels[kind]}{rows.length !== lines.length && <span className="num">{sum(rows)}</span>}</strong>
+            {rows.map((r) => <div key={r.id}>{r.name}<span className="num">{fmt(r.amount)}</span></div>)}
+          </div>
+        );
+      })}
+    </section>
   );
 }

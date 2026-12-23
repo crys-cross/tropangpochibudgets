@@ -1242,3 +1242,24 @@
   flex: none;
   margin-top: 8px;
 }
+
+.share-wrap { position: relative; }
+.share-wrap .share-opt__body { padding-bottom: var(--s7); }
+.share-wrap .share-details {
+  position: absolute;
+  bottom: var(--s4);
+  left: var(--s4);
+  padding: var(--s2) var(--s1);
+  color: var(--teal-lo);
+}
+.modal.share-preview { max-width: min(1000px, calc(100vw - var(--s6))); }
+.share-wrap .share-details:hover { color: var(--cocoa); background-size: 100% var(--px); }
+.share-preview .dialog-box { max-height: 88dvh; overflow: auto; }
+.share-preview .dialog-box > button {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: block;
+  margin-left: auto;
+  font-size: var(--t-lg);
+}

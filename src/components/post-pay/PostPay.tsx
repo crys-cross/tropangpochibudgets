@@ -7,7 +7,8 @@ import { useLiveRefresh } from "@/lib/useLiveRefresh";
 import { Money, useMoney, useSettings } from "@/lib/settings";
 import { formatCalendarDate, formatInstant } from "@/shared/dates";
 import { minorToDecimal, parseDecimalToMinor, type ParseResult } from "@/shared/money";
-import type { BatchPaymentResult, PayCard, PayableList } from "@/shared/dto";
+import { RequestDetailView } from "../detail/RequestDetailView";
+import type { RequestDetail, BatchPaymentResult, PayCard, PayableList } from "@/shared/dto";
 import { CoinMeter, DueLine, StatusTag } from "../cards/PayCardView";
 import { PochiAvatar, PochiMascot, type Reaction } from "../Pochi";
 import { BangIcon, CheckIcon, CoinIcon, SparkleIcon } from "../icons";
@@ -49,6 +50,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
   const [notice, setNotice] = useState<{ tone: "error" | "info"; text: string } | null>(null);
   const [pochi, setPochi] = useState<{ r: Reaction; beat: number }>({ r: "idle", beat: 0 });
   const [loadState, setLoadState] = useState<"ready" | "error">("ready");
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const selectionRef = useRef(selection);
   useEffect(() => {
@@ -154,7 +156,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
 
   async function record() {
     if (rows.length === 0 || rows.some((r) => rowError(r))) return;
-    const names = Object.fromEntries(rows.map((r) => [r.id, r.card.payName]));
+    const names = Object.fromEntries(rows.map((r) => [r.id, shareName(r.card)]));
     const owedBefore = totalOwed;
     setStage("saving");
     const res = await api<BatchPaymentResult>("/api/payments/batch", {
@@ -287,27 +289,31 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
                 const id = shareId(c);
                 const on = selection.has(id);
                 return (
-                  <label key={id} className={`share-opt share-opt--${c.status}`} data-on={on}>
-                    <input type="checkbox" name="share" value={id} checked={on} onChange={() => toggle(c)} />
-                    <span className="share-opt__body">
-                      <span className="share-opt__top">
-                        <StatusTag status={c.status} />
-                        <span className="share-opt__due">
-                          <DueLine card={c} today={list.businessDate} />
+                  <div className="share-wrap" key={id}>
+                    <label className={`share-opt share-opt--${c.status}`} data-on={on}>
+                      <input type="checkbox" name="share" value={id} checked={on} onChange={() => toggle(c)} />
+                      <span className="share-opt__body">
+                        <span className="share-opt__top">
+                          <StatusTag status={c.status} />
+                          <span className="share-opt__due">
+                            <DueLine card={c} today={list.businessDate} />
+                          </span>
+                        </span>
+                        <span className="share-opt__head">
+                          <span className="share-opt__box" aria-hidden="true">
+                            <CheckIcon size={13} />
+                          </span>
+                          <span className="share-opt__name">{shareName(c)}</span>
+                        </span>
+                        <span className="share-opt__left">
+                          <span>You have left</span>
+                          <Money minor={c.myShare!.remainingMinor} className="share-opt__amt" />
                         </span>
                       </span>
-                      <span className="share-opt__head">
-                        <span className="share-opt__box" aria-hidden="true">
-                          <CheckIcon size={13} />
-                        </span>
-                        <span className="share-opt__name">{c.payName}</span>
-                      </span>
-                      <span className="share-opt__left">
-                        <span>You have left</span>
-                        <Money minor={c.myShare!.remainingMinor} className="share-opt__amt" />
-                      </span>
-                    </span>
-                  </label>
+                    </label>
+                    <button type="button" className="link share-details" aria-haspopup="dialog"
+                      aria-label={`Details for ${shareName(c)}`} onClick={() => setPreviewId(c.id)}>Details</button>
+                  </div>
                 );
               })}
             </div>
@@ -357,17 +363,17 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
                     <li key={r.id} className="pay-item" data-bad={!!err}>
                       <div className="pay-item__head">
                         <div className="pay-item__title">
-                          <span className="pay-item__name">{r.card.payName}</span>
+                          <span className="pay-item__name">{shareName(r.card)}</span>
                           <span className="pay-item__meta">
                             Due {formatCalendarDate(r.card.dueDate, { year: undefined })}. {fmt(r.remaining)} left.
                           </span>
                         </div>
                         <button type="button" className="pay-item__remove" onClick={() => toggle(r.card)}>
-                          Remove<span className="sr-only"> {r.card.payName}</span>
+                          Remove<span className="sr-only"> {shareName(r.card)}</span>
                         </button>
                       </div>
                       <label className="sr-only" htmlFor={`amount-${r.id}`}>
-                        Amount you paid toward {r.card.payName}
+                        Amount you paid toward {shareName(r.card)}
                       </label>
                       <div className="input-money">
                         <span className="input-money__symbol" aria-hidden="true">
@@ -417,6 +423,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
         </div>
       )}
 
+      {previewId && <SharePreview id={previewId} close={() => setPreviewId(null)} />}
       <dialog ref={dialogRef} className="modal" aria-labelledby="confirm-title" onCancel={(e) => stage === "saving" && e.preventDefault()}>
         {count > 0 ? (
           <div className="dialog-box confirm">
@@ -429,7 +436,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
             <ul className="confirm__list">
               {rows.map((r) => (
                 <li key={r.id}>
-                  <span className="confirm__name">{r.card.payName}</span>
+                  <span className="confirm__name">{shareName(r.card)}</span>
                   <span className="num">{fmt(r.counted)}</span>
                 </li>
               ))}
@@ -603,5 +610,37 @@ function PaymentDone({
         </div>
       </div>
     </section>
+  );
+}
+
+function shareName(card: PayCard) {
+  return `${card.payName} – ${card.requesterName}`;
+}
+
+function SharePreview({ id, close }: { id: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [detail, setDetail] = useState<RequestDetail | null>(null);
+  const [error, setError] = useState("");
+  const onAuthFailure = useAuthFailure();
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    let active = true;
+    void api<RequestDetail>(`/api/requests/${id}`).then((res) => {
+      if (!active) return;
+      if (res.ok) setDetail(res.data);
+      else if (!onAuthFailure(res)) setError(res.message);
+    });
+    return () => { active = false; };
+  }, [id, onAuthFailure]);
+  return (
+    <dialog className="modal share-preview" ref={dialog} aria-label="Request details" onClose={close}>
+      <div className="dialog-box">
+        <button type="button" className="btn btn--paper btn--sm" aria-label="Close details" onClick={() => dialog.current?.close()}>
+          <span className="btn__face">×</span>
+        </button>
+        {detail ? <RequestDetailView initial={detail} justCreated={false} preview /> : <p role="status">{error || "Loading details…"}</p>}
+      </div>
+    </dialog>
   );
 }

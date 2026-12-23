@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
-import type { DirectoryUser } from "@/shared/dto";
+import type { Direction, DirectoryUser } from "@/shared/dto";
 
-export type BoardFilter = { from: string; to: string; userId: string };
-export const EMPTY_FILTER: BoardFilter = { from: "", to: "", userId: "" };
+export type BoardFilter = { direction: Direction; from: string; to: string; userId: string };
+export const EMPTY_FILTER: BoardFilter = { direction: "all", from: "", to: "", userId: "" };
 
 export function filterCount(f: BoardFilter) {
   return (f.from || f.to ? 1 : 0) + (f.userId ? 1 : 0);
@@ -16,6 +16,7 @@ export function filterQuery(f: BoardFilter) {
   if (f.from) q.set("from", f.from);
   if (f.to) q.set("to", f.to);
   if (f.userId) q.set("user", f.userId);
+  if (f.direction !== "all") q.set("direction", f.direction);
   const s = q.toString();
   return s ? `&${s}` : "";
 }
@@ -125,7 +126,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
             className="input select"
             value={draft.userId}
             disabled={!users}
-            onChange={(e) => setDraft((d) => ({ ...d, userId: e.target.value }))}
+            onChange={(e) => setDraft((d) => ({ ...d, userId: e.target.value, direction: e.target.value ? d.direction : "all" }))}
           >
             <option value="">Everyone</option>
             {users?.map((u) => (
@@ -134,9 +135,19 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
               </option>
             ))}
           </select>
-          <span className="filter__hint">
-            {usersError ? "Couldn't load the member list. Close and try again." : "Requests they posted or have a share in."}
-          </span>
+          {(usersError || !draft.userId) && <span className="filter__hint">
+            {usersError ? "Couldn't load the member list. Close and try again." : "Choose a person to filter by direction."}
+          </span>}
+        </label>
+
+        <label className="field filter__group">
+          <span className="field__label">Direction</span>
+          <select className="input select" value={draft.direction} disabled={!draft.userId}
+            onChange={(e) => setDraft({ ...draft, direction: e.target.value as Direction })}>
+            <option value="all">ALL</option>
+            <option value="requested">REQUESTED</option>
+            <option value="to-pay">TO PAY</option>
+          </select>
         </label>
 
         <div className="filter__actions">

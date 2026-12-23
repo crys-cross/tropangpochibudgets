@@ -12,7 +12,7 @@ import { PochiAvatar } from "../Pochi";
 import { BangIcon, CheckIcon, CoinIcon, CrossIcon, SparkleIcon } from "../icons";
 import { PixelLink } from "../transition/PixelLink";
 
-export function RequestDetailView({ initial, justCreated }: { initial: RequestDetail; justCreated: boolean }) {
+export function RequestDetailView({ initial, justCreated, preview = false }: { preview?: boolean; initial: RequestDetail; justCreated: boolean }) {
   const { timezone } = useSettings();
   const fmt = useMoney();
   const onAuthFailure = useAuthFailure();
@@ -111,11 +111,12 @@ export function RequestDetailView({ initial, justCreated }: { initial: RequestDe
             {d.payName}
           </h1>
           <p className="page-intro">
-            Requested by {d.creatorName} on {formatInstant(d.createdAt, timezone).replace(/,? \d+:\d+.*$/, "")}. Due{" "}
+            Requested by {d.requesterName} on {formatInstant(d.createdAt, timezone).replace(/,? \d+:\d+.*$/, "")}. Due{" "}
             {formatCalendarDate(d.dueDate)}. {d.splitMode === "even" ? "Split evenly." : "Custom split."}
+            {d.delegated && <> Entered by {d.creatorName}.</>}
           </p>
         </div>
-        {d.canCancel ? (
+        {!preview && d.canCancel ? (
           <div className="detail-head__actions">
             <button
               type="button"
@@ -233,7 +234,7 @@ export function RequestDetailView({ initial, justCreated }: { initial: RequestDe
         </div>
 
         <div className="detail-side">
-          <section className="panel mine-panel" aria-labelledby="mine-title">
+          {!preview && <section className="panel mine-panel" aria-labelledby="mine-title">
             <div className="preview-head">
               <PochiAvatar size={64} reaction="idle" />
               <h2 id="mine-title" className="panel-title">
@@ -279,7 +280,7 @@ export function RequestDetailView({ initial, justCreated }: { initial: RequestDe
             ) : (
               <p className="pay-card__unassigned">You are not assigned to this request.</p>
             )}
-          </section>
+          </section>}
 
           <section className="panel" aria-labelledby="history-title">
             <h2 id="history-title" className="panel-title">
@@ -335,7 +336,7 @@ export function RequestDetailView({ initial, justCreated }: { initial: RequestDe
         </div>
       </div>
 
-      {d.canCancel || cancelling ? (
+      {!preview && (d.canCancel || cancelling) ? (
         <dialog ref={cancelRef} className="modal" aria-labelledby="cancel-title" onCancel={(e) => cancelling && e.preventDefault()}>
           <div className="dialog-box confirm cancel-confirm">
             <h2 id="cancel-title" className="confirm__title">

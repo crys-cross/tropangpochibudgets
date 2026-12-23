@@ -13,6 +13,7 @@ const minorAmount = (label: string) =>
 const plainText = (s: string) => s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
 const common = {
+  requesterId: z.uuid("Unknown requester.").optional(),
   payName: z
     .string({ error: "Give this request a name." })
     .transform(plainText)

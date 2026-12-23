@@ -15,7 +15,7 @@ import { useTransitionNav } from "../transition/TransitionProvider";
 type Mode = "even" | "custom";
 type Errors = Partial<Record<"payName" | "description" | "dueDate" | "total" | "people" | "split", string>>;
 
-export function RequestPayForm({ me, initialUsers, nextCursor }: { me: Me; initialUsers: DirectoryUser[]; nextCursor: string | null }) {
+export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }: { allowDelegation: boolean; me: Me; initialUsers: DirectoryUser[]; nextCursor: string | null }) {
   const { currencyExponent, timezone } = useSettings();
   const fmt = useMoney();
   const { navigate } = useTransitionNav();
@@ -24,6 +24,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor }: { me: Me; initi
   const [users, setUsers] = useState(initialUsers);
   const [cursor, setCursor] = useState(nextCursor);
   const [filter, setFilter] = useState("");
+  const [requesterId, setRequesterId] = useState(me.id);
   const [payName, setPayName] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -123,6 +124,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor }: { me: Me; initi
     setServerError(null);
     setServerFields({});
     const base = {
+      requesterId: requesterId === me.id ? undefined : requesterId,
       payName: payName.trim(),
       description: description.trim(),
       dueDate,
@@ -177,6 +179,19 @@ export function RequestPayForm({ me, initialUsers, nextCursor }: { me: Me; initi
         <div className="panel form-main">
           <fieldset className="fieldset">
             <legend className="panel-title">The bill</legend>
+            {allowDelegation && (
+              <div className="field">
+                <label className="field__label" htmlFor="requester">Request on behalf of</label>
+                <select id="requester" className="input select" value={requesterId} disabled={busy}
+                  onChange={(e) => setRequesterId(e.target.value)}>
+                  <option value={me.id}>{me.displayName} (you)</option>
+                  {users.filter((u) => u.id !== me.id).map((u) => (
+                    <option key={u.id} value={u.id}>{u.displayName}</option>
+                  ))}
+                </select>
+                {cursor && <button type="button" className="link" onClick={loadMoreUsers}>More members</button>}
+              </div>
+            )}
 
             <div className="field">
               <label className="field__label" htmlFor="payName">
@@ -430,6 +445,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor }: { me: Me; initi
             </div>
           ) : null}
 
+          {allowDelegation && <p aria-live="polite">Payable to <strong>{nameOf.get(requesterId) ?? me.displayName}</strong></p>}
           <button type="submit" className="btn btn--gold btn--block submit-btn" aria-disabled={!valid || busy} disabled={busy}>
             <span className="btn__face">{busy ? "Creating…" : "Create request"}</span>
           </button>

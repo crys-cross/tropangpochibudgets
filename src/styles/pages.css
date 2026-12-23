@@ -1137,7 +1137,17 @@
 /* Filter dialog ------------------------------------------------------------- */
 .filter {
   display: grid;
-  gap: var(--s5);
+  gap: var(--s4);
+  max-height: 90dvh;
+  overflow: auto;
+}
+
+.filter .field + .field { margin-top: 0; }
+.filter .field .field__label { margin-bottom: 0; }
+.filter select.input.select:disabled { cursor: not-allowed; }
+
+@media (max-width: 479px) {
+  .dialog-box.filter { gap: var(--s3); padding: var(--s4); }
 }
 
 .filter__title {
@@ -1245,3 +1255,22 @@ select.input.select:disabled {
     line-height: 1.2;
   }
 }
+
+.balances {
+  margin-bottom: var(--s5);
+  padding: var(--s4);
+  background: var(--mint-50);
+  color: var(--cocoa);
+  border-left: var(--px) solid var(--teal);
+  font-size: var(--t-sm);
+  line-height: 1.7;
+}
+.balances strong, .balances > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--s3);
+  overflow-wrap: anywhere;
+}
+.balances > strong { font-size: var(--t-lg); }
+.balances > div { margin-top: var(--s2); }
