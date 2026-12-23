@@ -8,6 +8,8 @@ import { DATE_KEY, TIMESTAMP_KEY, decodeCursor, encodeCursor } from "../cursor";
 import type { CreateRequestInput } from "../validation";
 import { checkCustomSplit, evenSplit, sortUserIds, type Allocation } from "@/shared/split";
 import type {
+  BalanceLine,
+  Direction,
   MySummary,
   PayCard,
   PayableList,
@@ -27,8 +29,9 @@ import type {
 const STATUS_CTE = `
   WITH bt AS (SELECT (CURRENT_TIMESTAMP AT TIME ZONE $1)::date AS today),
   s AS (
-    SELECT rb.*, pay_status(rb.all_settled, rb.due_date, bt.today, rb.cancelled_at IS NOT NULL) AS status
-    FROM request_balances rb CROSS JOIN bt
+    SELECT rb.*, COALESCE(r.requester_id, rb.created_by) AS requester_id,
+           pay_status(rb.all_settled, rb.due_date, bt.today, rb.cancelled_at IS NOT NULL) AS status
+    FROM request_balances rb JOIN pay_requests r ON r.id = rb.request_id CROSS JOIN bt
   )`;
 
 const CARD_SELECT = `
@@ -36,11 +39,13 @@ const CARD_SELECT = `
          s.total_amount_minor, s.paid_minor, s.remaining_minor, s.status,
          s.settled_count, s.participant_count, s.settled_at, s.settled_at::text AS settled_at_key,
          s.split_mode, s.created_at, s.created_by, s.cancelled_at, s.cancelled_at::text AS cancelled_at_key,
-         u.display_name AS creator_name, cu.display_name AS cancelled_by_name,
+         u.display_name AS creator_name, recipient.display_name AS requester_name,
+         s.requester_id <> s.created_by AS delegated, cu.display_name AS cancelled_by_name,
          my.allocation_id AS my_allocation_id, my.allocated_amount_minor AS my_allocated,
          my.paid_minor AS my_paid, my.remaining_minor AS my_remaining
     FROM s
     JOIN users u ON u.id = s.created_by
+    JOIN users recipient ON recipient.id = s.requester_id
     LEFT JOIN users cu ON cu.id = s.cancelled_by
     LEFT JOIN allocation_balances my ON my.request_id = s.request_id AND my.user_id = $2`;
 
@@ -65,6 +70,8 @@ type CardRow = {
   cancelled_at_key: string | null;
   cancelled_by_name: string | null;
   creator_name: string;
+  requester_name: string;
+  delegated: boolean;
   my_allocation_id: string | null;
   my_allocated: string | null;
   my_paid: string | null;
@@ -80,6 +87,8 @@ function toCard(r: CardRow): PayCard {
     payName: r.pay_name,
     descriptionPreview: [...desc].length > PREVIEW_CHARS ? [...desc].slice(0, PREVIEW_CHARS).join("").trimEnd() + "…" : desc,
     creatorName: r.creator_name,
+    requesterName: r.requester_name,
+    delegated: r.delegated,
     dueDate: r.due_date,
     currency: r.currency.trim(),
     totalMinor: r.total_amount_minor,
@@ -111,7 +120,7 @@ async function businessDate(c: pg.PoolClient, tz: string): Promise<string> {
 // ---------------------------------------------------------------------------
 // Dashboard list
 // ---------------------------------------------------------------------------
-export type RequestFilter = { from: string | null; to: string | null; userId: string | null };
+export type RequestFilter = { direction?: Direction; from: string | null; to: string | null; userId: string | null };
 export const NO_FILTER: RequestFilter = { from: null, to: null, userId: null };
 
 function isFiltered(f: RequestFilter) {
@@ -120,7 +129,7 @@ function isFiltered(f: RequestFilter) {
 
 /** SQL conditions on `s` for a filter; pushes its values onto params. Dates compare the
  *  request's posted date in the application timezone ($1). The person filter matches
- *  requests they posted or have a share in. */
+ *  requests in their name and/or their own shares. */
 function filterSql(f: RequestFilter, params: unknown[]): string {
   const parts: string[] = [];
   if (f.from) {
@@ -134,7 +143,12 @@ function filterSql(f: RequestFilter, params: unknown[]): string {
   if (f.userId) {
     params.push(f.userId);
     const p = `$${params.length}::uuid`;
-    parts.push(`(s.created_by = ${p} OR EXISTS (SELECT 1 FROM request_allocations fa WHERE fa.request_id = s.request_id AND fa.user_id = ${p}))`);
+    const requested = `s.requester_id = ${p}`;
+    // Open tabs mirror Post Pay: settling your share removes it even while others still owe.
+    const owes = `EXISTS (SELECT 1 FROM allocation_balances fa
+      WHERE fa.request_id = s.request_id AND fa.user_id = ${p}
+        AND (s.status IN ('paid', 'cancelled') OR fa.remaining_minor > 0))`;
+    parts.push(f.direction === "requested" ? requested : f.direction === "to-pay" ? owes : `(${requested} OR ${owes})`);
   }
   return parts.map((x) => ` AND ${x}`).join("");
 }
@@ -148,7 +162,8 @@ export async function listRequests(
 ): Promise<RequestList> {
   const { timezone } = getConfig();
   const filtered = isFiltered(filter);
-  const scope = `tab:${tab}:${filter.from ?? ""}:${filter.to ?? ""}:${filter.userId ?? ""}`;
+  const role = filter.direction && filter.direction !== "all" ? `:${filter.direction}` : "";
+  const scope = `tab:${tab}:${filter.from ?? ""}:${filter.to ?? ""}:${filter.userId ?? ""}${role}`;
   // A cursor from another tab or filter is rejected, never reinterpreted.
   const byTime = tab === "paid" || tab === "cancelled";
   const cursor = decodeCursor(rawCursor, scope, byTime ? TIMESTAMP_KEY : DATE_KEY);
@@ -164,6 +179,29 @@ export async function listRequests(
     );
     const counts: TabCounts = { active: 0, overdue: 0, paid: 0, cancelled: 0 };
     for (const r of countRows.rows) counts[r.status] = r.n;
+
+    // Sum allocations, not bill totals. A self-share matches both roles but contributes once.
+    let balances: BalanceLine[] = [];
+    if (filtered) {
+      const values: unknown[] = [timezone, tab, filter.userId, filter.direction ?? "all"];
+      const dates = filterSql({ ...filter, userId: null }, values);
+      balances = (await c.query<BalanceLine>(
+        `${STATUS_CTE}, lines AS (
+           SELECT CASE WHEN $3::uuid IS NULL THEN 'everyone'
+                       WHEN s.requester_id = $3 AND ab.user_id = $3 THEN 'self'
+                       WHEN s.requester_id = $3 THEN 'incoming' ELSE 'outgoing' END AS kind,
+                  CASE WHEN s.requester_id = $3 THEN ab.user_id ELSE s.requester_id END AS person,
+                  CASE WHEN s.status = 'paid' THEN ab.paid_minor ELSE ab.remaining_minor END AS amount
+           FROM s JOIN allocation_balances ab ON ab.request_id = s.request_id
+           WHERE s.status = $2 ${dates}
+             AND ($3 IS NULL OR ($4 <> 'to-pay' AND s.requester_id = $3)
+                             OR ($4 <> 'requested' AND ab.user_id = $3))
+         )
+         SELECT kind, u.id, u.display_name AS name, SUM(amount)::text AS amount
+         FROM lines JOIN users u ON u.id = person WHERE amount > 0
+         GROUP BY kind, u.id ORDER BY kind, u.display_name, u.id`, values,
+      )).rows;
+    }
 
     const mineRow = await c.query<{ owed: string; open_count: number; overdue_count: number }>(
       `${STATUS_CTE}
@@ -223,6 +261,7 @@ export async function listRequests(
       timezone,
       nextCursor,
       filtered,
+      balances,
     };
   });
 }
@@ -373,7 +412,7 @@ export async function listPayable(viewerId: string, rawCursor: string | null, li
 // ---------------------------------------------------------------------------
 // Create (ARCHITECTURE.md §9.1): atomic, idempotent, participants locked in ID order.
 // ---------------------------------------------------------------------------
-function canonicalPayload(input: CreateRequestInput): Buffer {
+function canonicalPayload(input: CreateRequestInput, requesterId?: string): Buffer {
   const participants =
     input.splitMode === "even"
       ? sortUserIds(input.participantIds)
@@ -388,6 +427,7 @@ function canonicalPayload(input: CreateRequestInput): Buffer {
       totalAmountMinor: input.totalAmountMinor,
       splitMode: input.splitMode,
       participants,
+      requesterId, // undefined is omitted, preserving legacy retry hashes
     }),
   );
 }
@@ -430,7 +470,9 @@ function replayOrConflict(existing: { id: string; creation_payload_hash: Buffer 
 
 export async function createRequest(creatorId: string, input: CreateRequestInput, key: string) {
   const { currency } = getConfig();
-  const hash = canonicalPayload(input);
+  const recipient = input.requesterId?.toLowerCase();
+  const requesterId = recipient === creatorId ? undefined : recipient;
+  const hash = canonicalPayload(input, requesterId);
   const allocations = computeAllocations(input);
 
   try {
@@ -438,13 +480,19 @@ export async function createRequest(creatorId: string, input: CreateRequestInput
       const existing = await findByCreationKey(c, creatorId, key);
       if (existing) return replayOrConflict(existing, hash);
 
+      if (requesterId && process.env.ENABLE_DELEGATED_REQUESTS !== "true") {
+        throw new ApiError(403, "DELEGATION_DISABLED", "Requesting for another person is currently disabled.");
+      }
       // Lock participants in deterministic order; a concurrent deactivation must wait for us.
       const ids = allocations.map((a) => a.userId);
       const users = await c.query<{ id: string; is_active: boolean }>(
         `SELECT id, is_active FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
-        [ids],
+        [requesterId ? [...ids, requesterId] : ids],
       );
       const active = new Set(users.rows.filter((u) => u.is_active).map((u) => u.id));
+      if (requesterId && !active.has(requesterId)) {
+        throw new ApiError(422, "INVALID_REQUESTER", "Choose an active member to receive payment.");
+      }
       const missing = ids.filter((id) => !active.has(id));
       if (missing.length > 0) {
         throw new ApiError(422, "INVALID_PARTICIPANT", "Someone you chose can no longer be added. Refresh the list and choose again.", {
@@ -453,10 +501,10 @@ export async function createRequest(creatorId: string, input: CreateRequestInput
       }
 
       const req = await c.query<{ id: string }>(
-        `INSERT INTO pay_requests (created_by, pay_name, description, due_date, total_amount_minor, currency, split_mode, creation_key, creation_payload_hash)
-         VALUES ($1, $2, $3, $4::date, $5::bigint, $6, $7, $8, $9)
+        `INSERT INTO pay_requests (created_by, pay_name, description, due_date, total_amount_minor, currency, split_mode, creation_key, creation_payload_hash, requester_id)
+         VALUES ($1, $2, $3, $4::date, $5::bigint, $6, $7, $8, $9, $10)
          RETURNING id`,
-        [creatorId, input.payName, input.description, input.dueDate, input.totalAmountMinor, currency, input.splitMode, key, hash],
+        [creatorId, input.payName, input.description, input.dueDate, input.totalAmountMinor, currency, input.splitMode, key, hash, requesterId ?? null],
       );
       const requestId = req.rows[0]!.id;
       await c.query(

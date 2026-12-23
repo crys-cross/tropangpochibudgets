@@ -18,6 +18,8 @@ export type PayCard = {
   payName: string;
   descriptionPreview: string;
   creatorName: string;
+  requesterName: string;
+  delegated: boolean;
   dueDate: string;
   currency: string;
   totalMinor: string;
@@ -39,7 +41,16 @@ export type TabCounts = Record<Tab, number>;
 /** The caller's own outstanding shares on Active/Overdue requests. */
 export type MySummary = { owedMinor: string; openCount: number; overdueCount: number };
 
+export type Direction = "all" | "requested" | "to-pay";
+export type BalanceLine = {
+  kind: "incoming" | "outgoing" | "self" | "everyone";
+  id: string;
+  name: string;
+  amount: string;
+};
+
 export type RequestList = {
+  balances: BalanceLine[];
   tab: Tab;
   cards: PayCard[];
   counts: TabCounts;

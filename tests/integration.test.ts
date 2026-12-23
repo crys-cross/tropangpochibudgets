@@ -1,7 +1,7 @@
 // Runs the real services against the separate PostgreSQL test database (TEST_DATABASE_URL).
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "../scripts/migrate";
 import { getPool, query } from "@/server/db";
 import { ApiError } from "@/server/http";
@@ -75,6 +75,63 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
 
   afterAll(async () => {
     await getPool().end();
+  });
+
+  describe("delegation and directional balances", () => {
+    beforeEach(() => { vi.stubEnv("ENABLE_DELEGATED_REQUESTS", "true"); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it("separates recipient, submitter and payer, including retries and rollback", async () => {
+      const key = randomUUID();
+      const body = input({ requesterId: B, participantIds: [C] });
+      const { id } = await createRequest(A, body, key);
+      expect(await getRequestDetail(A, id)).toMatchObject({ creatorName: "Ana", requesterName: "Ben", delegated: true, canCancel: true });
+      expect((await listPayable(C, null, 20)).cards[0]).toMatchObject({ requesterName: "Ben" });
+      await expectApiError(cancelRequest(B, id), 403, "NOT_YOUR_REQUEST");
+      await expectApiError(createRequest(A, input({ requesterId: Gone }), randomUUID()), 422, "INVALID_REQUESTER");
+      await expectApiError(createRequest(A, input({ requesterId: C, participantIds: [C] }), key), 409, "IDEMPOTENCY_KEY_REUSED");
+      vi.stubEnv("ENABLE_DELEGATED_REQUESTS", "false");
+      await expectApiError(createRequest(A, body, randomUUID()), 403, "DELEGATION_DISABLED");
+      expect(await createRequest(A, body, key)).toEqual({ id, replayed: true });
+      const f = { from: today, to: today, direction: "requested" as const, userId: B };
+      expect((await listRequests(C, "active", null, 20, f)).balances).toEqual([{ kind: "incoming", id: C, name: "Cai", amount: "10000" }]);
+      expect((await listRequests(C, "active", null, 20, { ...f, userId: A })).counts.active).toBe(0);
+      const legacyKey = randomUUID();
+      const own = await createRequest(A, input(), legacyKey);
+      expect(await createRequest(A, input({ requesterId: A }), legacyKey)).toEqual({ id: own.id, replayed: true });
+      expect(await getRequestDetail(C, own.id)).toMatchObject({ requesterName: "Ana", delegated: false });
+    });
+
+    it("sums outstanding shares across pages without duplicating bills or self-shares", async () => {
+      const { id } = await createRequest(B, input({ participantIds: [A, C] }), randomUUID());
+      await recordPayment(A, (await allocationOf(id, A)).id, "1000", randomUUID());
+      await createRequest(C, input({ participantIds: [A] }), randomUUID());
+      await createRequest(A, input({ participantIds: [A, B] }), randomUUID());
+      const f = { from: today, to: today, userId: A };
+      const page = await listRequests(B, "active", null, 1, f);
+      expect(page.counts.active).toBe(3);
+      expect(page.balances).toMatchObject([
+        { kind: "incoming", id: B, amount: "5000" },
+        { kind: "outgoing", id: B, amount: "4000" },
+        { kind: "outgoing", id: C, amount: "10000" },
+        { kind: "self", id: A, amount: "5000" },
+      ]);
+      const pay = { ...f, direction: "to-pay" as const };
+      await expectApiError(listRequests(B, "active", page.nextCursor, 1, pay), 400, "INVALID_CURSOR");
+      expect((await listRequests(B, "active", null, 1, pay)).balances).toEqual(page.balances.slice(1));
+      await cancelRequest(B, id);
+      expect((await listRequests(B, "cancelled", null, 1, pay)).balances).toEqual([page.balances[1]]);
+    });
+
+    it("distinguishes overdue and settled shares and groups date-only totals by recipient", async () => {
+      const { id } = await createRequest(C, input({ dueDate: shift(-1), participantIds: [A] }), randomUUID());
+      const f = { from: today, to: today, userId: null };
+      expect((await listRequests(A, "overdue", null, 1, f)).balances).toMatchObject([{ kind: "everyone", id: C, amount: "10000" }]);
+      await recordPayment(A, (await allocationOf(id, A)).id, "10000", randomUUID());
+      expect((await listRequests(A, "paid", null, 1, { ...f, userId: A, direction: "to-pay" })).balances)
+        .toMatchObject([{ kind: "outgoing", id: C, amount: "10000" }]);
+      expect((await listRequests(A, "paid", null, 1, { ...f, from: null, to: shift(-1) })).balances).toEqual([]);
+    });
   });
 
   describe("creating requests", () => {
@@ -555,6 +612,8 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       const a = await allocationOf(soon, A);
       await recordPayment(A, a.id, a.allocated_amount_minor, randomUUID());
       expect((await listPayable(A, null, 20)).cards.map((c) => c.payName)).toEqual(["late"]);
+      const pay = { from: null, to: null, userId: A, direction: "to-pay" as const };
+      expect((await listRequests(C, "active", null, 20, pay)).counts.active).toBe(0);
       // Still visible on the shared dashboard for everyone.
       expect((await listRequests(C, "active", null, 20)).cards.some((c) => c.id === soon)).toBe(true);
     });

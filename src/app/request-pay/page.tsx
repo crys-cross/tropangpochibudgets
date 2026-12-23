@@ -11,7 +11,7 @@ export default async function RequestPayPage() {
   const directory = await listDirectory("", null, 100);
   return (
     <AppShell userName={session.user.displayName} back>
-      <RequestPayForm me={session.user} initialUsers={directory.users} nextCursor={directory.nextCursor} />
+      <RequestPayForm allowDelegation={process.env.ENABLE_DELEGATED_REQUESTS === "true"} me={session.user} initialUsers={directory.users} nextCursor={directory.nextCursor} />
     </AppShell>
   );
 }

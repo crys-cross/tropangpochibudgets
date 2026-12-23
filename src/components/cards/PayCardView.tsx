@@ -106,7 +106,7 @@ export function PayCardView({ card, today, style, headingLevel: H = "h3" }: Prop
         {card.payName}
       </H>
       {card.descriptionPreview ? <p className="pay-card__desc">{card.descriptionPreview}</p> : null}
-      <p className="pay-card__by">Requested by {card.creatorName}</p>
+      <p className="pay-card__by">Requested by {card.requesterName}</p>
 
       <CoinMeter paid={card.paidMinor} total={card.totalMinor} />
       <dl className="stats pay-card__stats">
