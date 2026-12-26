@@ -23,6 +23,10 @@
   margin-top: var(--s5);
 }
 
+.payable-to {
+  margin-top: var(--s3);
+}
+
 .submit-note {
   margin-top: var(--s2);
   text-align: center;
@@ -1177,8 +1181,12 @@
   }
 }
 
-/* Cancellation ------------------------------------------------------------- */
+/* Request actions ------------------------------------------------------------- */
 .detail-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  max-width: 100%;
   flex: none;
   margin-left: auto;
 }

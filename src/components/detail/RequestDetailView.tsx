@@ -10,13 +10,17 @@ import type { PaymentEntry, RequestDetail } from "@/shared/dto";
 import { CoinMeter, DueLine, StatusTag } from "../cards/PayCardView";
 import { PochiAvatar } from "../Pochi";
 import { BangIcon, CheckIcon, CoinIcon, CrossIcon, SparkleIcon } from "../icons";
+import { RequestPayForm, type RequestFormProps } from "../request-pay/RequestPayForm";
 import { PixelLink } from "../transition/PixelLink";
 
-export function RequestDetailView({ initial, justCreated, preview = false }: { preview?: boolean; initial: RequestDetail; justCreated: boolean }) {
+export function RequestDetailView({ initial, justCreated, editor, preview = false }: { editor?: RequestFormProps; preview?: boolean; initial: RequestDetail; justCreated: boolean }) {
   const { timezone } = useSettings();
   const fmt = useMoney();
   const onAuthFailure = useAuthFailure();
   const [d, setD] = useState(initial);
+  // Freeze the version being edited even if live refresh sees a newer payment.
+  const [editing, setEditing] = useState<RequestDetail | null>(null);
+  const [saved, setSaved] = useState(false);
   const [olderHistory, setOlderHistory] = useState<PaymentEntry[]>([]);
   const [historyCursor, setHistoryCursor] = useState(initial.historyNextCursor);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -30,7 +34,7 @@ export function RequestDetailView({ initial, justCreated, preview = false }: { p
   const refresh = useCallback(async () => {
     const res = await api<RequestDetail>(`/api/requests/${initial.id}`);
     if (res.ok) {
-      setD(res.data);
+      setD(current => current.revision > res.data.revision ? current : res.data);
       // Older pages stay as loaded; newer payments arrive in the first page.
       setOlderHistory((older) => older.filter((o) => !res.data.history.some((h) => h.id === o.id)));
       if (olderHistory.length === 0) setHistoryCursor(res.data.historyNextCursor);
@@ -68,6 +72,30 @@ export function RequestDetailView({ initial, justCreated, preview = false }: { p
     }
   }
 
+  function showHeading() {
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      document.querySelector<HTMLElement>("[data-page-heading]")?.focus({ preventScroll: true });
+    });
+  }
+
+  if (editing && editor) {
+    return <RequestPayForm {...editor} edit={{
+      request: editing,
+      finish: (updated) => {
+        setEditing(null);
+        if (updated) {
+          setD(updated);
+          setHistoryCursor(updated.historyNextCursor);
+          setOlderHistory([]);
+          setShowCreated(false);
+          setSaved(true);
+        } else void refresh();
+        showHeading();
+      },
+    }} />;
+  }
+
   const share = d.myShare;
   const cancelled = d.status === "cancelled";
   const owes = share && BigInt(share.remainingMinor) > 0n && (d.status === "active" || d.status === "overdue");
@@ -75,6 +103,7 @@ export function RequestDetailView({ initial, justCreated, preview = false }: { p
 
   return (
     <div className="detail">
+      {saved && !cancelled && <div role="status" className="notice notice--success created-note">Changes saved.</div>}
       {showCreated ? (
         <div className="notice notice--success created-note" role="status">
           <SparkleIcon size={14} />
@@ -118,6 +147,15 @@ export function RequestDetailView({ initial, justCreated, preview = false }: { p
         </div>
         {!preview && d.canCancel ? (
           <div className="detail-head__actions">
+            {editor && (
+              <button type="button" className="btn btn--paper btn--sm" onClick={() => {
+                setSaved(false);
+                setEditing(d);
+                showHeading();
+              }}>
+                <span className="btn__face">Edit</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn--paper btn--sm"

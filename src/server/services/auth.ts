@@ -59,7 +59,7 @@ export async function changePassword(session: CurrentSession, currentPassword: s
       currentPassword: "This doesn't match your current password.",
     });
   }
-  const problem = passwordProblem(newPassword);
+  const problem = passwordProblem(newPassword, "user");
   if (problem) throw new ApiError(422, "WEAK_PASSWORD", problem, { newPassword: problem });
   if (newPassword === currentPassword) {
     throw new ApiError(422, "PASSWORD_UNCHANGED", "Choose a password different from your current one.", {

@@ -15,23 +15,42 @@ import { useTransitionNav } from "../transition/TransitionProvider";
 type Mode = "even" | "custom";
 type Errors = Partial<Record<"payName" | "description" | "dueDate" | "total" | "people" | "split", string>>;
 
-export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }: { allowDelegation: boolean; me: Me; initialUsers: DirectoryUser[]; nextCursor: string | null }) {
+export type RequestFormProps = {
+  allowDelegation: boolean;
+  me: Me;
+  initialUsers: DirectoryUser[];
+  nextCursor: string | null;
+};
+type Edit = { request: RequestDetail; finish: (updated?: RequestDetail) => void };
+
+export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation, edit }: RequestFormProps & { edit?: Edit }) {
+  const original = edit?.request;
+  const locked = !!original && original.paidMinor !== "0";
   const { currencyExponent, timezone } = useSettings();
   const fmt = useMoney();
   const { navigate } = useTransitionNav();
   const onAuthFailure = useAuthFailure();
 
-  const [users, setUsers] = useState(initialUsers);
+  const [users, setUsers] = useState(() => {
+    if (!original) return initialUsers;
+    // Keep all selected names visible, even beyond the first directory page.
+    const members = new Map(initialUsers.map(u => [u.id, u]));
+    for (const p of original.participants) members.set(p.userId, { id: p.userId, displayName: p.displayName });
+    members.set(original.requesterId, { id: original.requesterId, displayName: original.requesterName });
+    return [...members.values()];
+  });
   const [cursor, setCursor] = useState(nextCursor);
   const [filter, setFilter] = useState("");
-  const [requesterId, setRequesterId] = useState(me.id);
-  const [payName, setPayName] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [totalInput, setTotalInput] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [mode, setMode] = useState<Mode>("even");
-  const [custom, setCustom] = useState<Record<string, string>>({});
+  const [requesterId, setRequesterId] = useState(original?.requesterId ?? me.id);
+  const [payName, setPayName] = useState(original?.payName ?? "");
+  const [description, setDescription] = useState(original?.description ?? "");
+  const [dueDate, setDueDate] = useState(original?.dueDate ?? "");
+  const [totalInput, setTotalInput] = useState(original ? minorToDecimal(original.totalMinor, currencyExponent) : "");
+  const [selected, setSelected] = useState<string[]>(() => original?.participants.map(p => p.userId) ?? []);
+  const [mode, setMode] = useState<Mode>(original?.splitMode ?? "even");
+  const [custom, setCustom] = useState<Record<string, string>>(() => Object.fromEntries(
+    original?.participants.map(p => [p.userId, minorToDecimal(p.allocatedMinor, currencyExponent)]) ?? [],
+  ));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -108,7 +127,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
     if (!cursor) return;
     const res = await api<{ users: DirectoryUser[]; nextCursor: string | null }>(`/api/users?cursor=${encodeURIComponent(cursor)}`);
     if (res.ok) {
-      setUsers((u) => [...u, ...res.data.users]);
+      setUsers((u) => [...u, ...res.data.users.filter(next => !u.some(old => old.id === next.id))]);
       setCursor(res.data.nextCursor);
     }
   }
@@ -138,9 +157,25 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             splitMode: "custom",
             allocations: preview!.rows.map((r) => ({ userId: r.userId, amountMinor: (r.amount ?? 0n).toString() })),
           };
-    const res = await api<{ request: RequestDetail }>("/api/requests", { method: "POST", body, idempotencyKey: key });
+    // Keep existing share IDs when the creator only corrected the text.
+    const textOnly = original && requesterId === original.requesterId && dueDate === original.dueDate
+      && mode === original.splitMode && base.totalAmountMinor === original.totalMinor
+      && selected.length === original.participants.length
+      && original.participants.every(p => preview!.rows.some(r =>
+        r.userId === p.userId && r.amount?.toString() === p.allocatedMinor));
+    const res = original
+      ? await api<{ request: RequestDetail }>(`/api/requests/${original.id}`, {
+          method: "PATCH",
+          body: {
+            revision: original.revision,
+            paidMinor: original.paidMinor,
+            changes: locked || textOnly ? { payName: base.payName, description: base.description } : body,
+          },
+        })
+      : await api<{ request: RequestDetail }>("/api/requests", { method: "POST", body, idempotencyKey: key });
     if (res.ok) {
       setPochi((p) => ({ r: "cheer", beat: p.beat + 1 }));
+      if (edit) return edit.finish(res.data.request);
       navigate(`/requests/${res.data.request.id}?created=1`, { variant: "peek", label: "Request created" });
       return;
     }
@@ -169,9 +204,12 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
       <header className="page-head">
         <div className="page-head__text">
           <h1 className="page-title" data-page-heading tabIndex={-1}>
-            Request pay
+            {edit ? "Edit request" : "Request pay"}
           </h1>
-          <p className="page-intro">Split a bill with the group. Everyone can see the request and who has paid their share.</p>
+          <p className="page-intro">{locked
+            ? "A payment has been recorded. Only the pay name and description can change."
+            : edit ? "Review the shares before saving. The original posting date stays the same."
+            : "Split a bill with the group. Everyone can see the request and who has paid their share."}</p>
         </div>
       </header>
 
@@ -182,7 +220,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             {allowDelegation && (
               <div className="field">
                 <label className="field__label" htmlFor="requester">Request on behalf of</label>
-                <select id="requester" className="input select" value={requesterId} disabled={busy}
+                <select id="requester" className="input select" value={requesterId} disabled={busy || locked}
                   onChange={(e) => setRequesterId(e.target.value)}>
                   <option value={me.id}>{me.displayName} (you)</option>
                   {users.filter((u) => u.id !== me.id).map((u) => (
@@ -237,7 +275,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
                   Due date
                 </label>
                 <input
-                  id="dueDate"
+                  id="dueDate" disabled={locked}
                   type="date"
                   className="input"
                   value={dueDate}
@@ -261,7 +299,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
                     {fmt(0n).replace(/[\d.,\s]/g, "")}
                   </span>
                   <input
-                    id="total"
+                    id="total" disabled={locked}
                     className="input"
                     inputMode="decimal"
                     autoComplete="off"
@@ -278,7 +316,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             </div>
           </fieldset>
 
-          <fieldset className="fieldset">
+          <fieldset className="fieldset" disabled={locked}>
             <legend className="panel-title">Who owes a share?</legend>
             <p className="field__hint">Include yourself if you&apos;re paying part of it too.</p>
             {users.length > 10 ? (
@@ -321,7 +359,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             <FieldError id="people-err" text={fieldError("people", "participantIds")} />
           </fieldset>
 
-          <fieldset className="fieldset">
+          <fieldset className="fieldset" disabled={locked}>
             <legend className="panel-title">How to split</legend>
             <div className="segmented" role="radiogroup" aria-label="Split mode">
               <label className="segmented__opt">
@@ -381,7 +419,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
                 .map((row) => (
                   <li key={row.userId} className="alloc-row">
                     <span className="alloc-row__name">{nameOf.get(row.userId) ?? "Member"}</span>
-                    {mode === "even" ? (
+                    {locked || mode === "even" ? (
                       <span className="alloc-row__amt">
                         {row.amount !== null ? fmt(row.amount) : "—"}
                         {row.extra ? <span className="alloc-row__extra">+1 centavo rounding</span> : null}
@@ -407,13 +445,13 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             </ul>
           ) : null}
 
-          {mode === "custom" && preview && total.ok ? (
+          {!locked && mode === "custom" && preview && total.ok ? (
             <div className={`balance ${preview.difference === 0n ? "balance--ok" : "balance--off"}`}>
               <span>{preview.difference > 0n ? "Not assigned yet" : preview.difference < 0n ? "Over the total by" : "Unassigned"}</span>
               <strong className="num">{fmt(preview.difference < 0n ? -preview.difference : preview.difference)}</strong>
             </div>
           ) : null}
-          {mode === "custom" && total.ok && selected.length > 0 ? (
+          {!locked && mode === "custom" && total.ok && selected.length > 0 ? (
             <button type="button" className="link split-reset" onClick={fillEvenly}>
               Reset to an even split
             </button>
@@ -445,11 +483,17 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation }
             </div>
           ) : null}
 
-          {allowDelegation && <p aria-live="polite">Payable to <strong>{nameOf.get(requesterId) ?? me.displayName}</strong></p>}
+          {(allowDelegation || original?.delegated) && <p className="payable-to" aria-live="polite">Payable to <strong>{nameOf.get(requesterId) ?? me.displayName}</strong></p>}
           <button type="submit" className="btn btn--gold btn--block submit-btn" aria-disabled={!valid || busy} disabled={busy}>
-            <span className="btn__face">{busy ? "Creating…" : "Create request"}</span>
+            <span className="btn__face">{edit ? (busy ? "Saving…" : "Save changes") : busy ? "Creating…" : "Create request"}</span>
           </button>
-          <p className="field__hint submit-note">Requests can&apos;t be edited after they&apos;re created.</p>
+          {edit ? (
+            <button type="button" className="btn btn--paper btn--block submit-btn" disabled={busy} onClick={() => edit.finish()}>
+              <span className="btn__face">Discard changes</span>
+            </button>
+          ) : (
+            <p className="field__hint submit-note">After the first payment, only the name and description can change.</p>
+          )}
         </aside>
       </form>
     </div>

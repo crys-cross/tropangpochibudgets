@@ -1,11 +1,36 @@
 # Tropang Pochi
 
 Shared bills for one private group, with Pochi the capybara as the guide. Members request a split,
-record what they paid, and see every request under **Active**, **Overdue**, or **Paid**.
+record what they paid, and track requests under **Active**, **Overdue**, **Paid**, or **Cancelled**.
 
 This app keeps a shared record of payments. It doesn't move money or check that a payment really
 happened. See `ARCHITECTURE.md` for the full design. This README covers running and operating
 the app.
+
+## Requesting and recording payments
+
+- **Request Pay:** Split a bill evenly or assign custom amounts. When delegation is enabled,
+  use **Request on behalf of** to choose another active member. Check **Payable to** before
+  submitting. Cards show the requester (who receives payment). For delegated requests, details
+  also show who entered the request. Only that person can edit or cancel it while it's open.
+- **Edit:** Open the request and choose **Edit** beside **Cancel request**. Before the first
+  payment you can change the bill and shares. After a partial payment only the name and
+  description can change. Paid and cancelled requests are read-only. Saving keeps the same
+  link, original posted date and payment history.
+- **Dashboard:** To see a month, enter its first and last dates and leave **Everyone** and
+  **ALL** selected. The summary counts matches across all status tabs. If the current tab
+  has none, use the links to the tabs with matches. Clear filter to reset the search.
+  Choose a member to see requests payable to
+  them (**REQUESTED**), their own shares (**TO PAY**), or both (**ALL**). On Active and
+  Overdue, a settled share drops out of TO PAY even if others still owe. Paid and Cancelled
+  keep historical shares.
+- **Filtered totals:** See outstanding amounts, payments, or cancelled balances across all
+  matching pages of the selected tab. Cancelled amounts are no longer owed. With a member
+  selected, totals add both directions rather than subtracting one from the other. Without
+  a member, totals are grouped by requester.
+- **Post Pay:** Each share lists the bill and requester. Open **Details** to review the bill
+  without losing your selections or amounts. Record full or partial payments for one or more
+  of your own shares at once.
 
 ## Run it locally
 
@@ -51,6 +76,24 @@ Copy `.env.example`. Production needs:
 - `TRUST_PROXY=true`: set only behind a proxy that overwrites `X-Forwarded-For`.
 - Optional: `ARGON2_MEMORY_KIB` and `ARGON2_TIME_COST`, to raise the hashing cost above the
   19 MiB / 2-iteration baseline once you've benchmarked your server.
+- `ENABLE_DELEGATED_REQUESTS` (default `false`): set to `true` to let members create requests
+  payable to another active member. Self-requests work with either setting.
+
+## Upgrading an existing installation
+
+**Apply migrations through `005_request_revisions.sql` before serving the new code**, even
+with delegation turned off. Pause older instances during the upgrade: their queries do not
+understand revisioned shares. Existing requests and shares start at version zero.
+
+1. Back up the database and run `npm run db:migrate` with migration privileges.
+2. Deploy with `ENABLE_DELEGATED_REQUESTS=false`. Check that existing cards, details and
+   filtered balances show the correct requester on every instance.
+3. To allow delegation, set `ENABLE_DELEGATED_REQUESTS=true` and restart or redeploy as needed.
+   Verify that a delegated request shows the recipient under **Requested by** and the person
+   who submitted it under **Entered by**.
+
+To stop new delegated requests, set the flag back to `false` and restart or redeploy. Keep
+migrations 004 and 005 and the updated code in place so existing requests still show the right recipient.
 
 ## How it maps to ARCHITECTURE.md
 
@@ -59,7 +102,8 @@ Copy `.env.example`. Production needs:
   extra centavo by UUID order, using the same code (`src/shared/split.ts`) in the preview and on
   the server.
 - **Status** is never stored. The `request_balances` view and the `pay_status()` SQL function
-  define Active, Overdue and Paid once, using the business date in `APP_TIMEZONE`. The dashboard
+  derive Active, Overdue, Paid and Cancelled using the business date in `APP_TIMEZONE` and
+  any cancellation record. The dashboard
   tabs, the counts, the detail page and POST PAY eligibility all read from them. There is no
   midnight job. Open pages also refetch on focus, every 60 seconds, and at the next local
   midnight.
@@ -104,10 +148,9 @@ when a payment is recorded.
 
 These follow the architecture's out-of-scope list:
 
-- No edits, deletions or reversals of requests and payments. The person who posted a request can
-  cancel it while it's still open; payments already recorded stay in its history.
+- No deletion of requests or changes to recorded payments. Cancellation preserves payment history.
 - No notifications, receipts, or self-service password recovery.
 - No multiple groups.
 
-Before real use, confirm the currency and timezone, decide whether immutable entries without a
+Before real use, confirm the currency and timezone, decide whether recorded payments without a
 correction flow are enough, and set up backups and restore drills on the production database.

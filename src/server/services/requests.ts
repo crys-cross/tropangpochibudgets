@@ -5,7 +5,7 @@ import { isUniqueViolation, withSnapshot, withTransaction } from "../db";
 import { ApiError } from "../http";
 import { sha256, safeEqual } from "../auth/tokens";
 import { DATE_KEY, TIMESTAMP_KEY, decodeCursor, encodeCursor } from "../cursor";
-import type { CreateRequestInput } from "../validation";
+import type { CreateRequestInput, EditRequestInput } from "../validation";
 import { checkCustomSplit, evenSplit, sortUserIds, type Allocation } from "@/shared/split";
 import type {
   BalanceLine,
@@ -29,13 +29,13 @@ import type {
 const STATUS_CTE = `
   WITH bt AS (SELECT (CURRENT_TIMESTAMP AT TIME ZONE $1)::date AS today),
   s AS (
-    SELECT rb.*, COALESCE(r.requester_id, rb.created_by) AS requester_id,
+    SELECT rb.*, rb.effective_requester_id AS requester_id,
            pay_status(rb.all_settled, rb.due_date, bt.today, rb.cancelled_at IS NOT NULL) AS status
-    FROM request_balances rb JOIN pay_requests r ON r.id = rb.request_id CROSS JOIN bt
+    FROM request_balances rb CROSS JOIN bt
   )`;
 
 const CARD_SELECT = `
-  SELECT s.request_id AS id, s.pay_name, s.description, s.due_date, s.currency,
+  SELECT s.request_id AS id, s.revision, s.requester_id, s.pay_name, s.description, s.due_date, s.currency,
          s.total_amount_minor, s.paid_minor, s.remaining_minor, s.status,
          s.settled_count, s.participant_count, s.settled_at, s.settled_at::text AS settled_at_key,
          s.split_mode, s.created_at, s.created_by, s.cancelled_at, s.cancelled_at::text AS cancelled_at_key,
@@ -50,6 +50,8 @@ const CARD_SELECT = `
     LEFT JOIN allocation_balances my ON my.request_id = s.request_id AND my.user_id = $2`;
 
 type CardRow = {
+  revision: number;
+  requester_id: string;
   id: string;
   pay_name: string;
   description: string;
@@ -332,6 +334,8 @@ export async function getRequestDetail(viewerId: string, requestId: string, rawH
       ...toCard(row),
       description: row.description,
       splitMode: row.split_mode,
+      revision: row.revision,
+      requesterId: row.requester_id,
       canCancel: row.created_by === viewerId && (row.status === "active" || row.status === "overdue"),
       businessDate: today,
       participants,
@@ -468,6 +472,27 @@ function replayOrConflict(existing: { id: string; creation_payload_hash: Buffer 
   );
 }
 
+async function validateMembers(c: pg.PoolClient, ids: string[], requesterId?: string, previousRequester?: string) {
+  if (requesterId && requesterId !== previousRequester && process.env.ENABLE_DELEGATED_REQUESTS !== "true") {
+    throw new ApiError(403, "DELEGATION_DISABLED", "Requesting for another person is currently disabled.");
+  }
+  // Lock participants in deterministic order; a concurrent deactivation must wait for us.
+  const users = await c.query<{ id: string; is_active: boolean }>(
+    `SELECT id, is_active FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
+    [requesterId ? [...ids, requesterId] : ids],
+  );
+  const active = new Set(users.rows.filter((u) => u.is_active).map((u) => u.id));
+  if (requesterId && !active.has(requesterId)) {
+    throw new ApiError(422, "INVALID_REQUESTER", "Choose an active member to receive payment.");
+  }
+  const missing = ids.filter((id) => !active.has(id));
+  if (missing.length > 0) {
+    throw new ApiError(422, "INVALID_PARTICIPANT", "Someone you chose can no longer be added. Refresh the list and choose again.", {
+      participantIds: "Choose active members only.",
+    });
+  }
+}
+
 export async function createRequest(creatorId: string, input: CreateRequestInput, key: string) {
   const { currency } = getConfig();
   const recipient = input.requesterId?.toLowerCase();
@@ -480,25 +505,8 @@ export async function createRequest(creatorId: string, input: CreateRequestInput
       const existing = await findByCreationKey(c, creatorId, key);
       if (existing) return replayOrConflict(existing, hash);
 
-      if (requesterId && process.env.ENABLE_DELEGATED_REQUESTS !== "true") {
-        throw new ApiError(403, "DELEGATION_DISABLED", "Requesting for another person is currently disabled.");
-      }
-      // Lock participants in deterministic order; a concurrent deactivation must wait for us.
       const ids = allocations.map((a) => a.userId);
-      const users = await c.query<{ id: string; is_active: boolean }>(
-        `SELECT id, is_active FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
-        [requesterId ? [...ids, requesterId] : ids],
-      );
-      const active = new Set(users.rows.filter((u) => u.is_active).map((u) => u.id));
-      if (requesterId && !active.has(requesterId)) {
-        throw new ApiError(422, "INVALID_REQUESTER", "Choose an active member to receive payment.");
-      }
-      const missing = ids.filter((id) => !active.has(id));
-      if (missing.length > 0) {
-        throw new ApiError(422, "INVALID_PARTICIPANT", "Someone you chose can no longer be added. Refresh the list and choose again.", {
-          participantIds: "Choose active members only.",
-        });
-      }
+      await validateMembers(c, ids, requesterId);
 
       const req = await c.query<{ id: string }>(
         `INSERT INTO pay_requests (created_by, pay_name, description, due_date, total_amount_minor, currency, split_mode, creation_key, creation_payload_hash, requester_id)
@@ -522,4 +530,52 @@ export async function createRequest(creatorId: string, input: CreateRequestInput
     }
     throw err;
   }
+}
+
+// Serialize with cancellation and both payment paths before reading the latest version.
+export async function editRequest(viewerId: string, id: string, input: EditRequestInput) {
+  return withTransaction(async (c) => {
+    const lock = await c.query(`SELECT created_by FROM pay_requests WHERE id = $1 FOR UPDATE`, [id]);
+    if (!lock.rowCount) throw new ApiError(404, "NOT_FOUND", "That request does not exist.");
+    if (lock.rows[0].created_by !== viewerId) {
+      throw new ApiError(403, "NOT_YOUR_REQUEST", "Only the person who posted this request can edit it.");
+    }
+    const { rows } = await c.query<{
+      revision: number; allocation_version: number; paid_minor: string; requester_id: string;
+      all_settled: boolean; cancelled_at: Date | null; total_amount_minor: string;
+      due_date: string; split_mode: "even" | "custom";
+    }>(`SELECT *, effective_requester_id AS requester_id FROM request_balances WHERE request_id = $1`, [id]);
+    const bill = rows[0]!;
+    if (bill.all_settled || bill.cancelled_at) {
+      throw new ApiError(409, "REQUEST_CLOSED", "Paid and cancelled requests cannot be edited.");
+    }
+    if (bill.revision !== input.revision || bill.paid_minor !== input.paidMinor) {
+      throw new ApiError(409, "STALE_REQUEST", "The request or its payments changed. Copy your changes and reopen Edit to review the latest details.");
+    }
+    const changes = input.changes;
+    const full = "splitMode" in changes ? changes : null;
+    const revision = bill.revision + 1;
+    const recipient = full ? full.requesterId?.toLowerCase() ?? viewerId : bill.requester_id;
+    if (full && bill.paid_minor !== "0") {
+      throw new ApiError(409, "PAYMENTS_EXIST", "Only the name and description can change after a payment.");
+    }
+    const shares = full && computeAllocations(full);
+    const ids = shares?.map(a => a.userId) ?? [];
+    if (shares) await validateMembers(c, ids, recipient === viewerId ? undefined : recipient, bill.requester_id);
+    await c.query(
+      `INSERT INTO request_revisions (request_id, revision, edited_by, pay_name, description,
+         requester_id, due_date, total_amount_minor, split_mode, allocation_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [id, revision, viewerId, changes.payName, changes.description, recipient, full?.dueDate ?? bill.due_date,
+       full?.totalAmountMinor ?? bill.total_amount_minor, full?.splitMode ?? bill.split_mode,
+       full ? revision : bill.allocation_version],
+    );
+    if (shares) {
+      await c.query(
+        `INSERT INTO request_allocations (request_id, user_id, allocated_amount_minor, allocation_version)
+         SELECT $1, u, a, $4 FROM unnest($2::uuid[], $3::bigint[]) AS t(u, a)`,
+        [id, ids, shares.map(a => a.amountMinor.toString()), revision],
+      );
+    }
+  });
 }

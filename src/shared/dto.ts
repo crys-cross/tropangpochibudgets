@@ -79,6 +79,8 @@ export type PaymentEntry = {
 };
 
 export type RequestDetail = PayCard & {
+  revision: number;
+  requesterId: string;
   description: string;
   splitMode: "even" | "custom";
   /** True only for the creator, while the request is Active or Overdue. */

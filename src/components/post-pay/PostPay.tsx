@@ -190,7 +190,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
       return;
     }
     setKey(newIdempotencyKey());
-    if (res.code === "REQUEST_CANCELLED") {
+    if (res.code === "REQUEST_CANCELLED" || res.code === "STALE_SHARE") {
       await refresh();
       setNotice({ tone: "info", text: `${res.message} It was removed from your selection. Nothing was recorded. Review and submit again.` });
       return;

@@ -1,0 +1,74 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+7 0 obj
+<< /Length 3557 >>
+stream
+BT 0.0 0.38 0.35 rg /F2 10 Tf 46 790 Td (SUPABASE   /   NETLIFY) Tj ET
+BT 0.12 0.2 0.26 rg /F2 24 Tf 46 760 Td (Troubleshooting the login error) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 729 Td (Both database connections in .env.supabase.local failed during local testing:) Tj ET
+BT 0.14 0.24 0.45 rg /F3 10.5 Tf 58 712 Td (XX000 \(ENOTFOUND\) tenant/user not found) Tj ET
+BT 0.12 0.2 0.26 rg /F2 11 Tf 46 692 Td (Supabase Admin \(port 5432\): Failed       Netlify App \(port 6543\): Failed) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 670 Td (The app checks passwords against PostgreSQL rather than Supabase Auth. A connection) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 653 Td (failure could explain the server error. The Netlify logs are needed to confirm it in production.) Tj ET
+BT 0.0 0.38 0.35 rg /F2 15 Tf 46 624 Td (1    Check Supabase) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 601 Td (Open https://supabase.com/dashboard and select your project. If its status is Paused,) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 584 Td (click Restore project and wait until it is healthy. Open Connect > Session pooler.) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 567 Td (Compare the project reference and hostname with .env.supabase.local. Current host:) Tj ET
+BT 0.14 0.24 0.45 rg /F3 10.5 Tf 58 550 Td (aws-1-ap-northeast-1.pooler.supabase.com) Tj ET
+BT 0.0 0.38 0.35 rg /F2 15 Tf 46 518 Td (2    Correct the connection if the host or project reference differs) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 495 Td (Update SUPABASE_ADMIN_URL in .env.supabase.local with the correct Session pooler) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 478 Td (connection string. Confirm the target database before running the setup script:) Tj ET
+BT 0.14 0.24 0.45 rg /F3 10.5 Tf 58 461 Td (npm run db:setup-remote) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 441 Td (This applies migrations, configures permissions and generates the restricted app URL.) Tj ET
+BT 0.0 0.38 0.35 rg /F2 15 Tf 46 412 Td (3    Check Netlify) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 389 Td (Open Project configuration > Environment variables and verify these settings:) Tj ET
+BT 0.12 0.2 0.26 rg /F3 10.5 Tf 54 368 Td (DATABASE_URL) Tj ET
+BT 0.12 0.2 0.26 rg /F1 10.5 Tf 161 368 Td (Value of NETLIFY_DATABASE_URL from .env.supabase.local) Tj ET
+BT 0.12 0.2 0.26 rg /F3 10.5 Tf 54 351 Td (APP_ORIGIN) Tj ET
+BT 0.12 0.2 0.26 rg /F1 10.5 Tf 161 351 Td (Exact live website origin, including https://) Tj ET
+BT 0.12 0.2 0.26 rg /F3 10.5 Tf 54 334 Td (APP_TIMEZONE) Tj ET
+BT 0.12 0.2 0.26 rg /F1 10.5 Tf 161 334 Td (Asia/Manila) Tj ET
+BT 0.12 0.2 0.26 rg /F3 10.5 Tf 54 317 Td (APP_CURRENCY) Tj ET
+BT 0.12 0.2 0.26 rg /F1 10.5 Tf 161 317 Td (PHP) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 295 Td (Make the variables available to Functions. Redeploy if you changed them.) Tj ET
+BT 0.0 0.38 0.35 rg /F2 15 Tf 46 266 Td (4    Confirm the production error) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 243 Td (Search the Netlify function logs for this reference:) Tj ET
+BT 0.14 0.24 0.45 rg /F3 10.5 Tf 58 226 Td (a4611d9a-24e5-4df2-b9f3-1ae385871fc7) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 206 Td (The app logs the underlying exception with this ID at src/server/http.ts:53.) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 189 Td (The diagnostic checks did not change any code or production data.) Tj ET
+BT 0.12 0.2 0.26 rg /F1 11 Tf 46 160 Td (For follow-up, share the project status and a screenshot of the Session pooler settings.) Tj ET
+BT 0.12 0.2 0.26 rg /F2 11 Tf 46 143 Td (Hide passwords, connection strings and secret keys before sharing.) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000261 00000 n 
+0000000331 00000 n 
+0000000406 00000 n 
+0000000474 00000 n 
+trailer
+<< /Root 1 0 R /Size 8 >>
+startxref
+4083
+%%EOF

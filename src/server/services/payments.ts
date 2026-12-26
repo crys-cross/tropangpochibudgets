@@ -7,6 +7,12 @@ import { safeEqual, sha256 } from "../auth/tokens";
 import { batchFingerprint, canonicalBatch, deriveItemKey } from "../batch-keys";
 import type { BatchPaymentItem, BatchPaymentResult, PaymentResult, Tab } from "@/shared/dto";
 
+// The parent is locked first. An edit may have replaced these shares while we waited.
+const CURRENT_SHARE = `SELECT a.user_id, a.allocated_amount_minor
+  FROM request_allocations a JOIN current_requests r
+    ON r.id = a.request_id AND r.allocation_version = a.allocation_version
+  WHERE a.id = $1 FOR UPDATE OF a`;
+
 /** Canonical allocation/amount fingerprint for idempotent replays. */
 const fingerprint = (allocationId: string, amountMinor: string) => sha256(JSON.stringify([allocationId, amountMinor]));
 
@@ -25,7 +31,7 @@ async function findPrior(c: pg.PoolClient, payerId: string, key: string): Promis
 async function rejectCancelled(c: pg.PoolClient, requestIds: string[]) {
   const { rows } = await c.query<{ pay_name: string; request_id: string }>(
     `SELECT r.pay_name, r.id::text AS request_id
-       FROM request_cancellations rc JOIN pay_requests r ON r.id = rc.request_id
+       FROM request_cancellations rc JOIN current_requests r ON r.id = rc.request_id
       WHERE rc.request_id = ANY($1::uuid[])
       ORDER BY r.id LIMIT 1`,
     [requestIds],
@@ -105,9 +111,10 @@ export async function recordPayment(payerId: string, allocationId: string, amoun
 
       await c.query(`SELECT id FROM pay_requests WHERE id = $1 FOR UPDATE`, [requestId]);
       const alloc = await c.query<{ user_id: string; allocated_amount_minor: string }>(
-        `SELECT user_id, allocated_amount_minor FROM request_allocations WHERE id = $1 FOR UPDATE`,
+        CURRENT_SHARE,
         [allocationId],
       );
+      if (!alloc.rowCount) throw new ApiError(409, "STALE_SHARE", "This request was edited. Refresh your shares before paying.");
       if (alloc.rows[0]!.user_id !== payerId) {
         throw new ApiError(403, "NOT_YOUR_SHARE", "You can only record payments for your own share.");
       }
@@ -248,9 +255,10 @@ export async function recordPaymentBatch(payerId: string, input: readonly BatchP
       const allocated = new Map<string, bigint>();
       for (const item of sorted) {
         const a = await c.query<{ user_id: string; allocated_amount_minor: string }>(
-          `SELECT user_id, allocated_amount_minor FROM request_allocations WHERE id = $1 FOR UPDATE`,
+          CURRENT_SHARE,
           [item.allocationId],
         );
+        if (!a.rowCount) throw new ApiError(409, "STALE_SHARE", "This request was edited. Refresh your shares before paying.");
         if (a.rows[0]!.user_id !== payerId) {
           throw new ApiError(403, "NOT_YOUR_SHARE", "You can only record payments for your own share.");
         }
