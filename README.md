@@ -17,7 +17,7 @@ the app.
   payment you can change the bill and shares. After a partial payment only the name and
   description can change. Paid and cancelled requests are read-only. Saving keeps the same
   link, original posted date and payment history.
-- **Dashboard:** To see a month, enter its first and last dates and leave **Everyone** and
+- **Dashboard:** To see requests due in a month, enter its first and last dates under **Due between** and leave **Everyone** and
   **ALL** selected. The summary counts matches across all status tabs. If the current tab
   has none, use the links to the tabs with matches. Clear filter to reset the search.
   Choose a member to see requests payable to

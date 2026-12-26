@@ -141,7 +141,7 @@ Use `?tab=active`, `?tab=overdue`, `?tab=paid`, or `?tab=cancelled` for navigabl
 
 #### Filters and balances
 
-**Filter** narrows cards and counts across tabs, not the personal summary or POST PAY. Either posted-date bound (`from`, `to`) is optional and inclusive, using the calendar date of `created_at` in the application timezone. Choose a member (`user`) to enable **Direction**. Clearing the member resets it to ALL without clearing dates. Everyone + ALL applies no member restriction. Show the current tab count and total matches; an empty tab links to nonempty tabs. Session storage remembers the filter per user in this browser tab.
+**Filter** narrows cards and counts across tabs, not the personal summary or POST PAY. Both bounds (`from`, `to`) are optional and inclusive. Cards, counts and filtered balances compare `due_date` directly, without timezone conversion. Choose a member (`user`) to enable **Direction**. Clearing the member resets it to ALL without clearing dates. Everyone + ALL applies no member restriction. Show the current tab count and total matches; an empty tab links to nonempty tabs. Session storage remembers the filter per user in this browser tab.
 
 | Direction | Matching requests for the selected member |
 | --- | --- |

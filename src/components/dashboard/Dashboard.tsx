@@ -154,16 +154,16 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   const range =
     filter.from && filter.to
       ? filter.from === filter.to
-        ? `posted ${short(filter.from)}`
-        : `posted ${short(filter.from)} to ${short(filter.to)}`
+        ? `due ${short(filter.from)}`
+        : `due ${short(filter.from)} to ${short(filter.to)}`
       : filter.from
-        ? `posted from ${short(filter.from)}`
+        ? `due from ${short(filter.from)}`
         : filter.to
-          ? `posted up to ${short(filter.to)}`
+          ? `due up to ${short(filter.to)}`
           : null;
   const matches = TABS.reduce((n, t) => n + list.counts[t], 0);
   const summary =
-    activeFilters > 0 ? [userName ? `${userName} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^posted/, "Posted") : null;
+    activeFilters > 0 ? [userName ? `${userName} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^due/, "Due") : null;
 
   return (
     <div className="dash">

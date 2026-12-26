@@ -86,7 +86,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
         </h2>
 
         <fieldset className="filter__group">
-          <legend className="field__label">Posted between</legend>
+          <legend className="field__label">Due between</legend>
           <div className="filter__range">
             <label className="field">
               <span className="filter__sub">From</span>

@@ -130,17 +130,17 @@ function isFiltered(f: RequestFilter) {
 }
 
 /** SQL conditions on `s` for a filter; pushes its values onto params. Dates compare the
- *  request's posted date in the application timezone ($1). The person filter matches
+ *  request's calendar due date. The person filter matches
  *  requests in their name and/or their own shares. */
 function filterSql(f: RequestFilter, params: unknown[]): string {
   const parts: string[] = [];
   if (f.from) {
     params.push(f.from);
-    parts.push(`(s.created_at AT TIME ZONE $1)::date >= $${params.length}::date`);
+    parts.push(`s.due_date >= $${params.length}::date`);
   }
   if (f.to) {
     params.push(f.to);
-    parts.push(`(s.created_at AT TIME ZONE $1)::date <= $${params.length}::date`);
+    parts.push(`s.due_date <= $${params.length}::date`);
   }
   if (f.userId) {
     params.push(f.userId);
@@ -165,7 +165,8 @@ export async function listRequests(
   const { timezone } = getConfig();
   const filtered = isFiltered(filter);
   const role = filter.direction && filter.direction !== "all" ? `:${filter.direction}` : "";
-  const scope = `tab:${tab}:${filter.from ?? ""}:${filter.to ?? ""}:${filter.userId ?? ""}${role}`;
+  // Date-filtered cursors issued before the switch from posted dates must not be reused.
+  const scope = `tab:${tab}:${filter.from || filter.to ? "due:" : ""}${filter.from ?? ""}:${filter.to ?? ""}:${filter.userId ?? ""}${role}`;
   // A cursor from another tab or filter is rejected, never reinterpreted.
   const byTime = tab === "paid" || tab === "cancelled";
   const cursor = decodeCursor(rawCursor, scope, byTime ? TIMESTAMP_KEY : DATE_KEY);

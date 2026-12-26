@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "../scripts/migrate";
 import { getPool, query } from "@/server/db";
+import { encodeCursor } from "@/server/cursor";
 import { ApiError } from "@/server/http";
 import { cancelRequest, createRequest, editRequest, getRequestDetail, listPayable, listRequests } from "@/server/services/requests";
 import { recordPayment, recordPaymentBatch } from "@/server/services/payments";
@@ -93,7 +94,7 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       vi.stubEnv("ENABLE_DELEGATED_REQUESTS", "false");
       await expectApiError(createRequest(A, body, randomUUID()), 403, "DELEGATION_DISABLED");
       expect(await createRequest(A, body, key)).toEqual({ id, replayed: true });
-      const f = { from: today, to: today, direction: "requested" as const, userId: B };
+      const f = { from: shift(7), to: shift(7), direction: "requested" as const, userId: B };
       expect((await listRequests(C, "active", null, 20, f)).balances).toEqual([{ kind: "incoming", id: C, name: "Cai", amount: "10000" }]);
       expect((await listRequests(C, "active", null, 20, { ...f, userId: A })).counts.active).toBe(0);
       const legacyKey = randomUUID();
@@ -107,7 +108,7 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       await recordPayment(A, (await allocationOf(id, A)).id, "1000", randomUUID());
       await createRequest(C, input({ participantIds: [A] }), randomUUID());
       await createRequest(A, input({ participantIds: [A, B] }), randomUUID());
-      const f = { from: today, to: today, userId: A };
+      const f = { from: shift(7), to: shift(7), userId: A };
       const page = await listRequests(B, "active", null, 1, f);
       expect(page.counts.active).toBe(3);
       expect(page.balances).toMatchObject([
@@ -125,12 +126,12 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
 
     it("distinguishes overdue and settled shares and groups date-only totals by recipient", async () => {
       const { id } = await createRequest(C, input({ dueDate: shift(-1), participantIds: [A] }), randomUUID());
-      const f = { from: today, to: today, userId: null };
+      const f = { from: shift(-1), to: shift(-1), userId: null };
       expect((await listRequests(A, "overdue", null, 1, f)).balances).toMatchObject([{ kind: "everyone", id: C, amount: "10000" }]);
       await recordPayment(A, (await allocationOf(id, A)).id, "10000", randomUUID());
       expect((await listRequests(A, "paid", null, 1, { ...f, userId: A, direction: "to-pay" })).balances)
         .toMatchObject([{ kind: "outgoing", id: C, amount: "10000" }]);
-      expect((await listRequests(A, "paid", null, 1, { ...f, from: null, to: shift(-1) })).balances).toEqual([]);
+      expect((await listRequests(A, "paid", null, 1, { ...f, from: null, to: shift(-2) })).balances).toEqual([]);
     });
   });
 
@@ -153,7 +154,7 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       expect(current).toMatchObject({ ...text, id, revision: 1, createdAt: original.createdAt, requesterId: C,
         creatorName: "Ana", status: "overdue", totalMinor: "900", participantCount: 1, splitMode: "custom" });
       expect((await listPayable(B, null, 20)).cards).toEqual([]);
-      const board = await listRequests(A, "overdue", null, 20, { from: today, to: today, userId: null });
+      const board = await listRequests(A, "overdue", null, 20, { from: shift(-1), to: shift(-1), userId: null });
       expect(board.counts).toMatchObject({ active: 0, overdue: 1 });
       expect(board.balances).toMatchObject([{ id: C, amount: "900" }]);
       expect(board.mine.owedMinor).toBe("900");
@@ -194,25 +195,36 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
     });
   });
 
-  it("includes both December endpoints in Manila for Everyone and ALL, across pages and tabs", async () => {
-    for (const [i, time] of ["2026-11-30 15:59:59Z", "2026-11-30 16:00Z", "2026-12-31 15:59:59Z",
-      "2026-12-31 16:00Z", "2026-12-15 00:00Z"].entries()) {
+  it("finds January dues posted in December for Everyone and a member in either role", async () => {
+    const dates = ["2026-12-31", "2027-01-01", "2027-01-15", "2027-01-31", "2027-02-01"];
+    for (const [i, due] of dates.entries()) {
       await query(`WITH bill AS (
         INSERT INTO pay_requests (created_by, pay_name, due_date, total_amount_minor, currency, split_mode,
           creation_key, creation_payload_hash, created_at)
         VALUES ($1, $2, $3, 100, 'PHP', 'even', gen_random_uuid(), 'test', $4) RETURNING id
       ) INSERT INTO request_allocations (request_id, user_id, allocated_amount_minor) SELECT id, $5, 100 FROM bill`,
-        [i === 1 ? A : B, `bill${i}`, shift(i === 4 ? -1 : 1), time, i === 1 ? C : A]);
+        [i === 1 ? A : B, due, due, i === 4 ? "2027-01-12 00:00Z" : "2026-12-20 00:00Z", i === 1 ? C : A]);
     }
     for (const userId of [null, A]) {
-      const f = { from: "2026-12-01", to: "2026-12-31", direction: "all" as const, userId };
-      const first = await listRequests(C, "active", null, 1, f);
-      expect(first.counts).toEqual({ active: 2, overdue: 1, paid: 0, cancelled: 0 });
-      const next = await listRequests(C, "active", first.nextCursor, 1, f);
-      expect([...first.cards, ...next.cards].map(c => c.payName).sort()).toEqual(["bill1", "bill2"]);
-      expect((await listRequests(C, "overdue", null, 1, f)).cards[0]?.payName).toBe("bill4");
+      const f = { from: "2027-01-01", to: "2027-01-31", direction: "all" as const, userId };
+      const oldCursor = encodeCursor({ scope: `tab:active:${f.from}:${f.to}:${userId ?? ""}`, key: f.from, id: randomUUID() });
+      await expectApiError(listRequests(C, "active", oldCursor, 1, f), 400, "INVALID_CURSOR");
+      // These fixed dates move from active to overdue as the calendar advances.
+      for (const tab of ["active", "overdue"] as const) {
+        const expected = dates.slice(1, 4).filter(d => (d < today) === (tab === "overdue"));
+        const first = await listRequests(C, tab, null, 1, f);
+        expect(first.counts[tab]).toBe(expected.length);
+        expect(first.balances.reduce((sum, line) => sum + Number(line.amount), 0)).toBe(expected.length * 100);
+        const names = first.cards.map(c => c.payName);
+        let cursor = first.nextCursor;
+        while (cursor) {
+          const next = await listRequests(C, tab, cursor, 1, f);
+          names.push(...next.cards.map(c => c.payName));
+          cursor = next.nextCursor;
+        }
+        expect(names).toEqual(expected);
+      }
     }
-    expect((await listRequests(C, "active", null, 20)).counts.active).toBe(4);
   });
 
   describe("creating requests", () => {
@@ -673,15 +685,15 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       expect(counts).toEqual({ active: 2, overdue: 0, paid: 0, cancelled: 0 });
     });
 
-    it("filters by posted date range in the application timezone", async () => {
-      await createRequest(A, input({ payName: "today" }), randomUUID());
+    it("filters by inclusive and open-ended due dates", async () => {
+      await createRequest(A, input({ dueDate: shift(7) }), randomUUID());
       const run = async (from: string | null, to: string | null) =>
         (await listRequests(A, "active", null, 20, { from, to, userId: null })).cards.length;
-      expect(await run(today, today)).toBe(1);
-      expect(await run(today, null)).toBe(1);
-      expect(await run(null, today)).toBe(1);
-      expect(await run(shift(1), null)).toBe(0);
-      expect(await run(null, shift(-1))).toBe(0);
+      expect(await run(shift(7), shift(7))).toBe(1);
+      expect(await run(shift(7), null)).toBe(1);
+      expect(await run(null, shift(7))).toBe(1);
+      expect(await run(shift(8), null)).toBe(0);
+      expect(await run(null, shift(6))).toBe(0);
     });
 
     it("POST PAY lists overdue first, then active, and drops settled or unassigned shares", async () => {
