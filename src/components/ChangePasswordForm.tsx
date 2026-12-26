@@ -3,12 +3,11 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useAuthFailure } from "@/lib/useAuthFailure";
+import { USER_PASSWORD_MIN as MIN } from "@/shared/password";
 import type { Me } from "@/shared/dto";
 import { PochiAvatar, type Reaction } from "./Pochi";
 import { BangIcon } from "./icons";
 import { useTransitionNav } from "./transition/TransitionProvider";
-
-const MIN = 15;
 
 export function ChangePasswordForm({ required, name }: { required: boolean; name: string }) {
   const { navigate } = useTransitionNav();
@@ -103,7 +102,7 @@ export function ChangePasswordForm({ required, name }: { required: boolean; name
             aria-describedby="new-hint new-err"
           />
           <span className="field__hint" id="new-hint">
-            At least {MIN} characters. A short phrase with spaces works well, and password managers are welcome.{" "}
+            At least {MIN} characters. Use a long, unique passphrase or a password manager.{" "}
             {next ? <strong className="num">{length < MIN ? `${MIN - length} more to go.` : "Long enough."}</strong> : null}
           </span>
           <Err id="new-err" text={errors.newPassword} />

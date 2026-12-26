@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { migrate } from "../scripts/migrate";
 import { getPool, query } from "@/server/db";
 import { ApiError } from "@/server/http";
-import { cancelRequest, createRequest, getRequestDetail, listPayable, listRequests } from "@/server/services/requests";
+import { cancelRequest, createRequest, editRequest, getRequestDetail, listPayable, listRequests } from "@/server/services/requests";
 import { recordPayment, recordPaymentBatch } from "@/server/services/payments";
 import { createSession, findLiveSession, revokeAllSessions } from "@/server/auth/sessions-db";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
@@ -132,6 +132,87 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
         .toMatchObject([{ kind: "outgoing", id: C, amount: "10000" }]);
       expect((await listRequests(A, "paid", null, 1, { ...f, from: null, to: shift(-1) })).balances).toEqual([]);
     });
+  });
+
+  describe("request revisions", () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+    const text = { payName: "Corrected", description: "Updated note" };
+    const edit = (changes: CreateRequestInput | typeof text, revision = 0, paidMinor = "0") =>
+      ({ revision, paidMinor, changes });
+
+    it("keeps the link and posting date, replacing only the current shares and requester", async () => {
+      vi.stubEnv("ENABLE_DELEGATED_REQUESTS", "true");
+      const { id } = await createRequest(A, input({ requesterId: B }), randomUUID());
+      const original = await getRequestDetail(B, id);
+      const old = original.myShare!.allocationId;
+      const update = edit(input({ ...text, requesterId: C, dueDate: shift(-1), splitMode: "custom",
+        participantIds: undefined, totalAmountMinor: "900", allocations: [{ userId: A, amountMinor: "900" }] }));
+      await expectApiError(editRequest(B, id, update), 403, "NOT_YOUR_REQUEST");
+      await editRequest(A, id, update);
+      const current = await getRequestDetail(A, id);
+      expect(current).toMatchObject({ ...text, id, revision: 1, createdAt: original.createdAt, requesterId: C,
+        creatorName: "Ana", status: "overdue", totalMinor: "900", participantCount: 1, splitMode: "custom" });
+      expect((await listPayable(B, null, 20)).cards).toEqual([]);
+      const board = await listRequests(A, "overdue", null, 20, { from: today, to: today, userId: null });
+      expect(board.counts).toMatchObject({ active: 0, overdue: 1 });
+      expect(board.balances).toMatchObject([{ id: C, amount: "900" }]);
+      expect(board.mine.owedMinor).toBe("900");
+      await expectApiError(recordPayment(B, old, "1", randomUUID()), 409, "STALE_SHARE");
+      await expectApiError(recordPaymentBatch(B, [{ allocationId: old, amountMinor: "1" }], randomUUID()), 409, "STALE_SHARE");
+      await expect(query(`DELETE FROM request_revisions`)).rejects.toThrow(/immutable/);
+      await editRequest(A, id, edit(text, 1));
+      await recordPayment(A, current.myShare!.allocationId, "900", randomUUID());
+      await expectApiError(editRequest(A, id, edit(text, 2, "900")), 409, "REQUEST_CLOSED");
+    });
+
+    it("allows only text after a payment, preserves history, and rejects stale or cancelled edits", async () => {
+      const { id } = await createRequest(A, input(), randomUUID());
+      const share = (await allocationOf(id, B)).id;
+      await recordPayment(B, share, "200", randomUUID());
+      await expectApiError(editRequest(A, id, edit(text)), 409, "STALE_REQUEST");
+      await expectApiError(editRequest(A, id, edit(input(), 0, "200")), 409, "PAYMENTS_EXIST");
+      await editRequest(A, id, edit(text, 0, "200"));
+      expect(await getRequestDetail(B, id)).toMatchObject({ ...text, myShare: { allocationId: share },
+        paidMinor: "200", remainingMinor: "9800", history: [{ amountMinor: "200" }] });
+      await cancelRequest(A, id);
+      await expectApiError(editRequest(A, id, edit(text, 1, "200")), 409, "REQUEST_CLOSED");
+    });
+
+    it("serializes two saves and serializes a financial edit against a payment", async () => {
+      const { id } = await createRequest(A, input(), randomUUID());
+      const saves = await Promise.allSettled([editRequest(A, id, edit(text)), editRequest(A, id, edit(text))]);
+      expect(saves.filter(s => s.status === "fulfilled")).toHaveLength(1);
+      expect(saves.find(s => s.status === "rejected")).toMatchObject({ reason: { code: "STALE_REQUEST" } });
+      const share = (await allocationOf(id, B)).id;
+      const race = await Promise.allSettled([
+        editRequest(A, id, edit(input({ totalAmountMinor: "1200" }), 1)), recordPayment(B, share, "100", randomUUID()),
+      ]);
+      expect(race.filter(s => s.status === "fulfilled")).toHaveLength(1);
+      const detail = await getRequestDetail(A, id);
+      expect(detail).toMatchObject(race[0].status === "fulfilled"
+        ? { totalMinor: "1200", paidMinor: "0" } : { totalMinor: "10000", paidMinor: "100" });
+    });
+  });
+
+  it("includes both December endpoints in Manila for Everyone and ALL, across pages and tabs", async () => {
+    for (const [i, time] of ["2026-11-30 15:59:59Z", "2026-11-30 16:00Z", "2026-12-31 15:59:59Z",
+      "2026-12-31 16:00Z", "2026-12-15 00:00Z"].entries()) {
+      await query(`WITH bill AS (
+        INSERT INTO pay_requests (created_by, pay_name, due_date, total_amount_minor, currency, split_mode,
+          creation_key, creation_payload_hash, created_at)
+        VALUES ($1, $2, $3, 100, 'PHP', 'even', gen_random_uuid(), 'test', $4) RETURNING id
+      ) INSERT INTO request_allocations (request_id, user_id, allocated_amount_minor) SELECT id, $5, 100 FROM bill`,
+        [i === 1 ? A : B, `bill${i}`, shift(i === 4 ? -1 : 1), time, i === 1 ? C : A]);
+    }
+    for (const userId of [null, A]) {
+      const f = { from: "2026-12-01", to: "2026-12-31", direction: "all" as const, userId };
+      const first = await listRequests(C, "active", null, 1, f);
+      expect(first.counts).toEqual({ active: 2, overdue: 1, paid: 0, cancelled: 0 });
+      const next = await listRequests(C, "active", first.nextCursor, 1, f);
+      expect([...first.cards, ...next.cards].map(c => c.payName).sort()).toEqual(["bill1", "bill2"]);
+      expect((await listRequests(C, "overdue", null, 1, f)).cards[0]?.payName).toBe("bill4");
+    }
+    expect((await listRequests(C, "active", null, 20)).counts.active).toBe(4);
   });
 
   describe("creating requests", () => {

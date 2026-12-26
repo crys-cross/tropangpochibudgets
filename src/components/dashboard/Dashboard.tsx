@@ -56,8 +56,24 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
     [onAuthFailure],
   );
 
-  // A back/forward navigation may restore a cached render; refresh it.
+  // Keep the current search when returning from a request, scoped to this tab and member.
+  const storageKey = `board:${me.id}`;
+  const [restoredName, setRestoredName] = useState("");
   useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) {
+        const { filter: f, tab: previous, name } = JSON.parse(saved);
+        if (!f || ![f.from, f.to, f.userId, name].every(value => typeof value === "string") ||
+            !["all", "requested", "to-pay"].includes(f.direction)) throw new Error("Invalid saved filter");
+        const target = !new URLSearchParams(location.search).has("tab") && TABS.includes(previous) ? previous : initial.tab;
+        setTab(target);
+        setFilter(f);
+        setRestoredName(name);
+        void load(target, { filter: f });
+        return;
+      }
+    } catch { /* Storage may be disabled. */ }
     void load(initial.tab, { quiet: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -67,6 +83,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   function selectTab(t: Tab, focus = false) {
     if (focus) tabRefs.current[t]?.focus();
     if (t === tab) return;
+    remember(filter, t);
     setTab(t);
     setDeal((d) => d + 1);
     setPochi((p) => ({ r: "hop", beat: p.beat + 1 }));
@@ -114,14 +131,25 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   const showCards = list.tab === tab && status !== "error";
   const activeFilters = filterCount(filter);
 
+  function remember(f: BoardFilter, selectedTab: Tab) {
+    try {
+      if (!filterCount(f)) sessionStorage.removeItem(storageKey);
+      else {
+        const name = users?.find(u => u.id === f.userId)?.displayName ?? restoredName;
+        sessionStorage.setItem(storageKey, JSON.stringify({ filter: f, tab: selectedTab, name: f.userId ? name : "" }));
+      }
+    } catch { /* Filtering works without browser storage. */ }
+  }
+
   function applyFilter(f: BoardFilter) {
+    remember(f, tab);
     setFilterOpen(false);
     setFilter(f);
     setDeal((d) => d + 1);
     void load(tab, { filter: f });
   }
 
-  const userName = filter.userId ? (users?.find((u) => u.id === filter.userId)?.displayName ?? "One person") : null;
+  const userName = filter.userId ? (users?.find((u) => u.id === filter.userId)?.displayName ?? (restoredName || "One person")) : null;
   const short = (d: string) => formatCalendarDate(d);
   const range =
     filter.from && filter.to
@@ -133,6 +161,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
         : filter.to
           ? `posted up to ${short(filter.to)}`
           : null;
+  const matches = TABS.reduce((n, t) => n + list.counts[t], 0);
   const summary =
     activeFilters > 0 ? [userName ? `${userName} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^posted/, "Posted") : null;
 
@@ -212,6 +241,9 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           <div className="board__bar">
             <p className="board__summary" aria-live="polite">
               {summary}
+              {summary && status === "ready" && (
+                <span>{list.counts[tab]} {TAB_LABEL[tab]} · {matches} across all tabs</span>
+              )}
               {activeFilters > 0 ? (
                 <button type="button" className="link board__clear" onClick={() => applyFilter(EMPTY_FILTER)}>
                   Clear filter
@@ -236,7 +268,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
               </span>
             </button>
           </div>
-          {showCards && status === "ready" && list.filtered && <Balances lines={list.balances} tab={tab} />}
+          {showCards && status === "ready" && list.filtered && list.cards.length > 0 && <Balances lines={list.balances} tab={tab} />}
           {status === "error" ? (
             <div className="board__state">
               <div className="notice notice--error" role="alert">
@@ -264,7 +296,13 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
                 <PochiMascot size={256} pose="sit" reaction="idle" className="empty__pochi" />
                 <div className="empty__text">
                   <h2 className="empty__title">No {TAB_LABEL[tab].toLowerCase()} requests match</h2>
-                  <p>Try a wider date range or a different person.</p>
+                  {matches ? TABS.filter(t => list.counts[t] > 0).map(t => (
+                    <p key={t}>
+                      <button type="button" className="link" onClick={() => selectTab(t, true)}>
+                        View {TAB_LABEL[t]} ({list.counts[t]})
+                      </button>
+                    </p>
+                  )) : <p>Try a wider date range or a different person.</p>}
                   <p className="empty__nudge">
                     <button type="button" className="link" onClick={() => applyFilter(EMPTY_FILTER)}>
                       Clear filter

@@ -16,11 +16,11 @@ GRANT UPDATE (password_hash, must_change_password, updated_at) ON users TO pochi
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, rate_limit_buckets TO pochi_app;
 
 -- Financial ledger: append-only.
-GRANT SELECT, INSERT ON pay_requests, request_allocations, payments TO pochi_app;
+GRANT SELECT, INSERT ON pay_requests, request_allocations, request_revisions, payments TO pochi_app;
 -- SELECT ... FOR UPDATE row locks (payment serialization) need UPDATE privilege on some
 -- column; the immutability triggers still reject every actual UPDATE or DELETE.
 GRANT UPDATE (id) ON pay_requests, request_allocations TO pochi_app;
-GRANT SELECT ON allocation_balances, request_balances TO pochi_app;
+GRANT SELECT ON current_requests, allocation_balances, request_balances TO pochi_app;
 GRANT EXECUTE ON FUNCTION pay_status(boolean, date, date) TO pochi_app;
 -- Cancellations (migration 003) are append-only events, like the rest of the ledger.
 GRANT SELECT, INSERT ON request_cancellations TO pochi_app;
@@ -34,7 +34,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['users', 'sessions', 'rate_limit_buckets', 'pay_requests',
-                           'request_allocations', 'payments', 'request_cancellations'] LOOP
+                           'request_allocations', 'request_revisions', 'payments', 'request_cancellations'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS pochi_app_access ON %I', t);
     EXECUTE format('CREATE POLICY pochi_app_access ON %I TO pochi_app USING (true) WITH CHECK (true)', t);

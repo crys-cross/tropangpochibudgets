@@ -16,7 +16,7 @@ export function filterQuery(f: BoardFilter) {
   if (f.from) q.set("from", f.from);
   if (f.to) q.set("to", f.to);
   if (f.userId) q.set("user", f.userId);
-  if (f.direction !== "all") q.set("direction", f.direction);
+  if (f.userId && f.direction !== "all") q.set("direction", f.direction);
   const s = q.toString();
   return s ? `&${s}` : "";
 }
@@ -126,7 +126,10 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
             className="input select"
             value={draft.userId}
             disabled={!users}
-            onChange={(e) => setDraft((d) => ({ ...d, userId: e.target.value, direction: e.target.value ? d.direction : "all" }))}
+            onChange={(e) => {
+              const userId = e.currentTarget.value;
+              setDraft(d => ({ ...d, userId, direction: userId ? d.direction : "all" }));
+            }}
           >
             <option value="">Everyone</option>
             {users?.map((u) => (
@@ -136,7 +139,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
             ))}
           </select>
           {(usersError || !draft.userId) && <span className="filter__hint">
-            {usersError ? "Couldn't load the member list. Close and try again." : "Choose a person to filter by direction."}
+            {usersError ? "Couldn't load the member list. Close and try again." : "Everyone includes both directions. Results are grouped by status tab."}
           </span>}
         </label>
 

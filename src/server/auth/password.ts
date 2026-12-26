@@ -1,4 +1,5 @@
 import "server-only";
+import { USER_PASSWORD_MIN } from "@/shared/password";
 import { hash, verify } from "@node-rs/argon2";
 import { randomBytes } from "node:crypto";
 
@@ -12,13 +13,14 @@ const options = {
   parallelism: 1,
 };
 
-export const PASSWORD_MIN = 15;
+const TEMPORARY_PASSWORD_MIN = 15;
 export const PASSWORD_MAX = 256;
 
 /** Passwords are never trimmed or normalized; length is counted in code points. */
-export function passwordProblem(password: string): string | null {
+export function passwordProblem(password: string, kind: "temporary" | "user" = "temporary"): string | null {
+  const minimum = kind === "user" ? USER_PASSWORD_MIN : TEMPORARY_PASSWORD_MIN;
   const length = [...password].length;
-  if (length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters. A short phrase with spaces works well.`;
+  if (length < minimum) return `Use at least ${minimum} characters. Try a long, unique passphrase.`;
   if (length > PASSWORD_MAX) return `Use at most ${PASSWORD_MAX} characters.`;
   return null;
 }

@@ -21,7 +21,7 @@ export function newIdempotencyKey(): string {
 }
 
 type Options = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH";
   body?: unknown;
   idempotencyKey?: string;
   csrf?: string | null;

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requirePageSession } from "@/server/auth/session";
 import { ApiError, isUuid } from "@/server/http";
+import { listDirectory } from "@/server/services/users";
 import { getRequestDetail } from "@/server/services/requests";
 import { AppShell } from "@/components/AppShell";
 import { RequestDetailView } from "@/components/detail/RequestDetailView";
@@ -22,9 +23,19 @@ export default async function RequestDetailPage({ params, searchParams }: Props)
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
+  const directory = detail.canCancel ? await listDirectory("", null, 100) : null;
   return (
     <AppShell userName={session.user.displayName} back>
-      <RequestDetailView initial={detail} justCreated={created === "1"} />
+      <RequestDetailView
+        initial={detail}
+        justCreated={created === "1"}
+        editor={directory ? {
+          me: session.user,
+          initialUsers: directory.users,
+          nextCursor: directory.nextCursor,
+          allowDelegation: process.env.ENABLE_DELEGATED_REQUESTS === "true",
+        } : undefined}
+      />
     </AppShell>
   );
 }

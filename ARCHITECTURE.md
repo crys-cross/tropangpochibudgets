@@ -12,7 +12,7 @@ The app gives a group one place to list amounts owed, record payments, and disti
 - The owner provides each user's login name, initial password, and display name. No public registration.
 - After login, the main page greets the user with **Hi, <name>**.
 - Main actions are **REQUEST PAY** and **POST PAY**, each opening a separate page.
-- The dashboard displays PAY DETAIL cards under **Active**, **Overdue**, and **Paid** tabs. Active is the default.
+- The dashboard displays PAY DETAIL cards under **Active**, **Overdue**, **Paid**, and **Cancelled** tabs. Active is the default.
 - A request contains a pay name, description, due date, total amount, and a list of users who owe shares. Shares can be evenly divided or entered individually.
 - All authenticated users can see all requests and participants' balances.
 - Users can post payments only against their own shares. Each submission immediately counts toward settlement; there is no requester approval step.
@@ -30,9 +30,11 @@ These choices make the specification implementable but remain configurable befor
 | Currency | One application currency; PHP is a proposed, unconfirmed default |
 | Business timezone | One IANA timezone; `Asia/Manila` is a proposed, unconfirmed default |
 | Partial payments | Allowed, up to the participant's remaining balance |
-| Request creator | May include themselves among participants; otherwise creating a request does not create a personal share |
+| Creator | The signed-in member who enters the request. Only the creator can cancel it while open. |
+| Requester | The member owed payment. Defaults to the creator; delegation allows another active member. |
+| Participants and payers | Only an allocation creates a share, even for the creator or requester. Only its owner can record payments against it. |
 | Dates | Allow today, future dates, and past dates; past-due requests start in Overdue |
-| Edits | Requests and payment entries are immutable after submission. The creator may **cancel** an Active or Overdue request (§5.8); that appends an event and edits nothing |
+| Edits | Only the creator may revise Active or Overdue requests (§5.9). Payment entries remain immutable. |
 | Password recovery | Owner-assisted reset; no email recovery dependency |
 
 The original “closest to today going to the furthest date in descending order” is interpreted as **nearest due date first**. This requires ascending due dates, not descending dates.
@@ -41,7 +43,7 @@ The due date is inclusive: a request due today remains Active until the next bus
 
 ### Out of scope
 
-Online money collection, receipts as proof, payment approval, public signup, recurring requests, notifications, multiple independent groups, currency conversion, refunds, deletion, and correction/reversal interfaces are not part of the initial release (cancellation, §5.8, is the one supported way to withdraw a mistaken request). Before production use, decide whether immutable entries without a correction workflow are sufficient. Do not silently edit the ledger to correct a mistake; a future correction feature should use audited reversals.
+Online money collection, receipts as proof, payment approval, public signup, recurring requests, notifications, multiple independent groups, currency conversion, refunds, deletion, and payment correction/reversal interfaces are not part of the initial release (cancellation, §5.8, is the one supported way to withdraw a mistaken request). Before production use, decide whether immutable entries without a correction workflow are sufficient. Do not silently edit the ledger to correct a mistake; a future correction feature should use audited reversals.
 
 ## 2. Recommended technical architecture
 
@@ -133,24 +135,37 @@ The middle/lower page contains the card list and tabs:
 | Active, default | Outstanding balance and due date today or later | `due_date ASC, id ASC` |
 | Overdue | Outstanding balance and due date before today | `due_date ASC, id ASC` — oldest overdue first |
 | Paid | Every assigned share is settled | `created_at DESC, id ASC` — most recently posted first |
+| Cancelled | A cancellation was recorded | `cancelled_at DESC, id ASC` — newest cancellation first |
 
-Use `?tab=active`, `?tab=overdue`, and `?tab=paid` for navigable state. Invalid or absent tabs default to Active.
+Use `?tab=active`, `?tab=overdue`, `?tab=paid`, or `?tab=cancelled` for navigable state. Invalid or absent tabs default to Active. Provide loading, error/retry, and empty states for each tab. Empty Active does not mean there are no overdue obligations.
 
-A **Filter** control at the top right of the board narrows every tab, and its counts, by posted date range (`from`/`to`, inclusive calendar dates of `created_at` in the application timezone, either side optional) and by person (`user`: requests they posted or hold a share in). Filters apply to the dashboard board only, never to the personal summary or POST PAY. Page cursors are bound to the tab and the filter. Provide loading, error/retry, and empty states for each tab. Empty Active does not mean there are no overdue obligations.
+#### Filters and balances
+
+**Filter** narrows cards and counts across tabs, not the personal summary or POST PAY. Either posted-date bound (`from`, `to`) is optional and inclusive, using the calendar date of `created_at` in the application timezone. Choose a member (`user`) to enable **Direction**. Clearing the member resets it to ALL without clearing dates. Everyone + ALL applies no member restriction. Show the current tab count and total matches; an empty tab links to nonempty tabs. Session storage remembers the filter per user in this browser tab.
+
+| Direction | Matching requests for the selected member |
+| --- | --- |
+| REQUESTED (`requested`) | The member is the requester. Entering a request for someone else does not qualify. |
+| TO PAY (`to-pay`) | The member has a positive remaining share on Active or Overdue, or any assigned share on Paid or Cancelled. |
+| ALL (`all`, default) | Either condition, with each matching request shown once. |
+
+A settled share drops out of TO PAY even while the request stays open for others. With filters applied, the board summarizes the selected tab across all matching pages (§6.5). Active and Overdue show **Total outstanding**, Paid shows **Total paid**, and Cancelled shows **Cancelled balance · no longer owed**.
 
 ### 3.3 PAY DETAIL card and request detail — `/requests/:id`
 
 A card contains:
 
-- Pay name, description preview, creator, due date, and status.
+- Pay name, description preview, **Requested by** (the payment recipient), due date, and status.
 - Total requested, total recorded as paid, and remaining amount.
 - Settled participant count, such as “2 of 3 settled.”
 - Logged-in user's assigned/paid/remaining amount, or “You are not assigned to this request.”
 - View details; a payment action only when the user has an outstanding share.
 
-The detail page shows the full description, all participant names and assigned/paid/remaining amounts, and a history with payer, amount, and recording time for each payment. For a cancelled request the history begins with "Cancelled by <creator>" and its time; payments recorded before the cancellation stay listed. The creator sees a **Cancel request** action (with a confirmation step) while the request is Active or Overdue. All logged-in users may read these details, including a user's partially settled requests. Do not expose password metadata, session records, or login names in payment views.
+For delegated requests, the detail page shows **Entered by** (the creator) alongside **Requested by**. It also shows the full description, all participant names and assigned/paid/remaining amounts, and a history with payer, amount, and recording time for each payment. For a cancelled request the history begins with "Cancelled by <creator>" and its time; payments recorded before the cancellation stay listed. The creator sees a **Cancel request** action (with a confirmation step) while the request is Active or Overdue. All logged-in users may read these details, including a user's partially settled requests. Do not expose password metadata, session records, or login names in payment views.
 
 ### 3.4 REQUEST PAY — `/request-pay`
+
+When `ENABLE_DELEGATED_REQUESTS=true`, **Request on behalf of** defaults to the signed-in member and allows another active member. Show **Payable to** before submission. Otherwise hide the selector. Send `requesterId` only for a different recipient. The server enforces the same restriction independently of the form.
 
 Fields:
 
@@ -170,6 +185,8 @@ On success, open the saved request detail, show confirmation, and refresh dashbo
 ### 3.5 POST PAY — `/post-pay`
 
 List only Active/Overdue requests with a positive remaining share for the authenticated user. Place overdue requests first, ordered oldest due date first, then active requests nearest due date first. A participant who has finished paying no longer sees that card here, even if other participants still owe money; the card remains visible on the dashboard.
+
+Label each share `Pay name – Requester name` in the selection, amount editor, confirmation and results. **Details** loads `GET /api/requests/:id` into a read-only dialog using `RequestDetailView` in preview mode. Show loading and error states, omit cancellation and personal payment controls, and preserve selected shares and amounts when the dialog closes.
 
 The user can select **one or more** share cards at once (checkbox semantics, not a single radio choice). The page shows a live tally:
 
@@ -205,7 +222,7 @@ The owner runs a protected operational script with a login name, display name, a
 - Hash passwords with a maintained Argon2id library and a fresh library-generated salt. Baseline parameters: at least 19 MiB memory, 2 iterations, and parallelism 1; benchmark and increase appropriately for production hardware.
 - Store only the encoded hash containing algorithm, parameters, salt, and hash result.
 - Set `must_change_password = true`. Deliver the initial credential privately outside the app; do not write it to logs or this document.
-- Recommend passwords of at least 15 characters, allow spaces and password-manager-generated values, support at least 64 characters, and enforce a generous documented upper bound to limit abuse. Never trim or normalize passwords.
+- Require 15–256 characters for administrator-issued temporary passwords and 8–256 for user-chosen passwords, including first-login changes. Recommend long, unique passphrases and allow spaces and password-manager-generated values. Never trim or normalize passwords.
 
 The account directory exposes only active users' IDs and display names. Existing request history continues to include deactivated users; deactivation must not erase financial records.
 
@@ -248,7 +265,8 @@ Use a maintained authentication/session library where it supports these requirem
 | --- | --- |
 | Browse requests, shares, and payment history | Any active, authenticated account with completed password change |
 | View participant directory | Same, but receive only IDs/display names |
-| Create request | Same; creator ID comes from the session |
+| Create request | Same; creator ID comes from the session. A different recipient must be active and delegation enabled. |
+| Cancel request | Only the creator of an open request, not a delegated recipient |
 | Record payment | Same; allocation must belong to the authenticated user |
 | Provision/reset/deactivate account | Owner's protected operational environment only |
 
@@ -290,7 +308,8 @@ Provide indexes on `user_id` and `expires_at`. Session cleanup may delete expire
 | Column | Type / constraints | Purpose |
 | --- | --- | --- |
 | `id` | UUID PK | Request identity |
-| `created_by` | UUID FK → users, NOT NULL | Creator |
+| `created_by` | UUID FK → users, NOT NULL | Authenticated creator; controls cancellation and scopes retries |
+| `requester_id` | UUID FK → users, nullable, ON DELETE RESTRICT | Delegated recipient; NULL means the creator |
 | `pay_name` | VARCHAR(120), NOT NULL | Card title |
 | `description` | TEXT, NOT NULL, default empty | Plain-text details |
 | `due_date` | DATE, NOT NULL | Inclusive business-calendar deadline |
@@ -300,6 +319,8 @@ Provide indexes on `user_id` and `expires_at`. Session cleanup may delete expire
 | `creation_key` | UUID, NOT NULL | Client retry identity |
 | `creation_payload_hash` | BYTEA, NOT NULL | Detect key reuse with different input |
 | `created_at` | TIMESTAMPTZ | Creation time |
+
+Migration `004_requester.sql` adds `requester_id` without a backfill. Resolve the requester as `COALESCE(requester_id, created_by)` for cards, details, filters and balances. This preserves existing rows and writes from older clients. The feature flag never changes how stored requests are read.
 
 Unique constraint: `(created_by, creation_key)`. Index `(due_date, id)` and `created_by`. No persisted status or balance columns: those are derived from allocations/payments. Creation keys make request creation retry-safe as well as payment recording.
 
@@ -313,7 +334,7 @@ Unique constraint: `(created_by, creation_key)`. Index `(due_date, id)` and `cre
 | `allocated_amount_minor` | BIGINT, CHECK > 0 | Exact assigned amount |
 | `created_at` | TIMESTAMPTZ | Assignment time |
 
-Unique `(request_id, user_id)` prevents duplicate participants. Add unique `(id, user_id)` to support the composite ownership foreign key below, and index `(user_id, request_id)` for POST PAY queries.
+Unique `(request_id, allocation_version, user_id)` prevents duplicate participants in a share set. Add unique `(id, user_id)` to support the composite ownership foreign key below, and index `(user_id, request_id)` for POST PAY queries.
 
 ### 5.5 `payments`
 
@@ -350,6 +371,12 @@ Enforce these in transactions through the server-only service layer. Grant the r
 | `cancelled_at` | TIMESTAMPTZ | Server time |
 
 Cancelling appends one immutable row; it never updates or deletes the request, its allocations, or its payments. Rules, enforced in the service and again by triggers: only the creator may cancel; a fully paid request cannot be cancelled; once cancelled, no new payment may be inserted for any of its allocations (an idempotent retry of a payment recorded before the cancellation still replays). Cancel and payment both lock the `pay_requests` row first, so they serialize. Cancelling twice is a harmless no-op. Cancelled requests appear under a **Cancelled** tab ordered by `cancelled_at DESC, id ASC`, and are excluded from POST PAY and the personal owed summary.
+
+### 5.9 `request_revisions` (migration 005)
+
+`PATCH /api/requests/:id` accepts `{ revision, paidMinor, changes }` with session, CSRF and write limits. The creator can submit either the creation fields or just `payName` and `description`. Lock the original request first, like payments and cancellation. Reject closed requests, stale versions or payment totals, and any non-text edit after a payment. Keep the draft visible on conflict.
+
+Each revision appends a snapshot with editor and time. `current_requests` projects the latest revision over the original ID, creator, currency and posting time. Version zero is the original bill. Text edits reuse the allocation version. Financial edits create a fresh set of allocation IDs, with a deferred sum check per version. `allocation_balances` includes only current shares. Both payment paths recheck the share under the parent lock and reject obsolete IDs with `STALE_SHARE`.
 
 ### 5.7 Source of truth
 
@@ -399,6 +426,19 @@ all_settled = every participant_remaining is exactly 0
 A payment must satisfy `0 < amount_minor <= participant_remaining`. Under the allocation-sum invariant, all participants being settled is equivalent to the request reaching its total. Use the per-participant rule for correctness; never let one participant overpay to hide another participant's unpaid share.
 
 On a fully paid request, `settled_at` is the latest `recorded_at` among its payments. Otherwise it is null. Immutable positive payments make this derived completion time stable.
+
+### 6.5 Filtered dashboard balances
+
+Sum individual allocations, not bill totals. Use the same dates, tab and read snapshot as the cards, without the page cursor or limit. On Paid use `paid_minor`; otherwise use `remaining_minor`. Exclude zero amounts. A cancelled remainder is historical, not an outstanding debt.
+
+| `kind` | Included allocations | Group by |
+| --- | --- | --- |
+| `incoming` | Others' shares payable to the selected requester (ALL or REQUESTED) | Participant |
+| `outgoing` | Selected member's shares payable to others (ALL or TO PAY) | Requester |
+| `self` | Selected member is both requester and participant (any direction) | Selected member |
+| `everyone` | Date filter without a selected member | Requester |
+
+Count each self-share once. The total adds all included amounts without netting: PHP 500 owed to the member and PHP 300 they owe show PHP 800 under ALL, not PHP 200.
 
 ## 7. Date storage, timezone, and tab classification
 
@@ -460,7 +500,7 @@ All endpoints are same-origin JSON over HTTPS. Except login, only authenticated 
 | `POST /api/auth/change-password` | Verify current password, set new hash, rotate/revoke sessions |
 | `GET /api/me` | Safe current-user profile and password-change requirement |
 | `GET /api/users` | Paginated/searchable active-user IDs and display names |
-| `GET /api/requests?tab=active&cursor=...` | Dashboard cards, counts, date/timezone metadata |
+| `GET /api/requests?tab=active&cursor=...` | Dashboard cards, counts, filtered balances and date/timezone metadata |
 | `GET /api/requests/:id` | Request details, participant balances, paginated history |
 | `POST /api/requests` | Atomically create request and allocations |
 | `GET /api/payable-requests?cursor=...` | Active/overdue requests with caller's outstanding share |
@@ -482,7 +522,9 @@ Header: `Idempotency-Key: <new UUID for this intended submission>`
 }
 ```
 
-For Custom mode, provide `allocations: [{ "userId": "<uuid>", "amountMinor": "5000" }, ...]` instead of `participantIds`. Reject mixed or ambiguous payload shapes. The server gets creator identity from the session and currency from application configuration, computes/validates allocations, and returns `201` with the committed detail DTO. Never accept a client-calculated status or paid amount.
+For either split mode, optional `requesterId` is the UUID of the payment recipient. Omission or the creator's own UUID means a self-request. A different UUID does not change who created the request or who can pay or cancel it.
+
+For Custom mode, provide `allocations: [{ "userId": "<uuid>", "amountMinor": "5000" }, ...]` instead of `participantIds`. Reject mixed or ambiguous payload shapes. The server gets creator identity from the session and currency from application configuration, computes/validates allocations, and returns `{ request, replayed }` with the committed detail DTO in `request` (`201` for creation, `200` for replay). Never accept a client-calculated status or paid amount.
 
 ### 8.2 Record payment example
 
@@ -526,7 +568,11 @@ Failures reject the entire batch. `409 AMOUNT_EXCEEDS_REMAINING` / `ALREADY_SETT
 
 ### 8.4 Read response fields
 
-A card DTO includes request ID/name/description preview, creator display name, due date, currency, total/paid/remaining minor-unit strings, derived status, settled participant count, participant count, optional `settledAt`, and caller's allocation summary or null. List metadata includes business date, timezone, tab counts, and next cursor. The payable list (`GET /api/payable-requests`) also includes `totalOwedMinor` (sum of the caller's remaining amounts over all payable shares) and `openShareCount`; both are computed in the same snapshot but independently of the cursor and page size.
+A card DTO includes request ID/name/description preview, `creatorName`, `requesterName`, `delegated` (true when the recipient differs from the creator), due date, currency, total/paid/remaining minor-unit strings, derived status, settled participant count, participant count, optional `settledAt`, and caller's allocation summary or null. List metadata includes business date, timezone, tab counts, and next cursor. The payable list (`GET /api/payable-requests`) also includes `totalOwedMinor` (sum of the caller's remaining amounts over all payable shares) and `openShareCount`; both are computed in the same snapshot but independently of the cursor and page size.
+
+`GET /api/requests` accepts `from`, `to`, `user` (UUID) and `direction` (`all`, `requested`, `to-pay`; §3.2). For example, `?tab=active&user=<uuid>&direction=to-pay` lists that member's outstanding Active shares. Bind cursors to tab, dates, member and direction.
+
+The list includes `filtered` (boolean) and `balances` (empty when unfiltered). Each balance line has `kind` (§6.5), `id` (grouped member UUID), `name` (display name) and `amount` (minor-unit string, e.g. `"50000"` for PHP 500.00).
 
 Use bounded page sizes (default 20, maximum 100). Use keyset cursors containing the relevant sort key and ID; validate them and bind them to the selected filter. Tabs can change between requests as payments occur, so provide refresh behavior rather than promising a frozen snapshot across pages. For a single response, compute cards and counts from one SQL statement or consistent read snapshot. Aggregate payment totals per allocation before joining to request totals to avoid double counting amounts across one-to-many joins.
 
@@ -553,14 +599,20 @@ Use a consistent envelope:
 - `429`: rate limit; include retry guidance.
 - `500`: generic internal error; log a correlation ID without sensitive input.
 
+Request-specific errors:
+
+- `400 INVALID_FILTER`: unknown direction, or `requested`/`to-pay` without `user`.
+- `403 DELEGATION_DISABLED`: new delegated request while delegation is disabled.
+- `422 INVALID_REQUESTER`: delegated recipient UUID does not identify an active member.
+
 ## 9. Transactions, concurrency, and retry safety
 
 ### 9.1 Creating a request
 
 1. Authenticate, enforce CSRF, and parse/validate the payload and idempotency key.
-2. Canonicalize the payload and calculate its fingerprint. Participant order is normalized for Even mode; custom allocations are sorted by user ID.
+2. Lowercase `requesterId` and omit it for self-requests to preserve legacy fingerprints. Include a different recipient in the canonical payload fingerprint; changing recipients with the same key returns `409`. Participant order is normalized for Even mode; custom allocations are sorted by user ID.
 3. Begin a database transaction. Check for an existing request with `(creator, creation_key)`; return it for matching input or reject mismatched input.
-4. Validate and lock selected user rows in deterministic ID order while checking active eligibility, so concurrent deactivation cannot invalidate this check mid-write.
+4. Only after checking for replay, enforce the delegation flag for new delegated requests. Validate and lock participants and any delegated requester in deterministic ID order while checking active eligibility, so concurrent deactivation cannot invalidate this check mid-write.
 5. Calculate allocations with exact arithmetic and verify their sum.
 6. Insert the request and all allocations, then commit. No request without allocations is externally visible.
 7. If a concurrent duplicate hits the unique creation-key constraint, roll back and fetch the committed winner in a new transaction; compare fingerprints and return/reject accordingly.
@@ -626,6 +678,10 @@ On a unique-key violation, roll back and resolve the winner in a new transaction
 
 All-account visibility is intentional, not accidental: every member can see every card, participant balance, and recorded payment history. The owner should explain this before provisioning accounts. This design is unsuitable for separate private groups without adding group membership and tenant-level authorization to every query.
 
+### Rolling out delegated requests
+
+Back up the database and apply migration 004 before deploying the updated queries, even with `ENABLE_DELEGATED_REQUESTS=false` (the default). Verify requester attribution on every instance before enabling new delegated writes. To stop those writes, disable the flag and restart or redeploy. Keep the column and updated readers: older code would attribute delegated requests to their creators. Matching retries still replay (§9.1).
+
 ### Persistence and backups
 
 Use managed PostgreSQL or persistent database volumes, never an ephemeral application filesystem. Enable encrypted backups and point-in-time recovery where available. Proposed initial targets, subject to owner approval: recovery point within 24 hours and restoration within one business day; choose backup frequency and hosting accordingly. Test restoration into an isolated environment before relying on backups.
@@ -648,6 +704,10 @@ Assume PHP, Asia/Manila, and a request due November 15, 2026:
 6. User A records their remaining PHP 300.00. The request remains Overdue because User C still owes PHP 200.00.
 7. User C records PHP 200.00. All shares are now settled, the card becomes Paid, and the latest payment recording time becomes `settled_at`.
 8. Replaying User C's submission with the same key does not create another payment.
+
+### Delegated example
+
+Alex enters a PHP 1,000 request for Bea, split equally between Carlo and Dana. The card says **Requested by Bea**; details add **Entered by Alex**. Only Alex can cancel while open. When Carlo records PHP 500, the request leaves Carlo's open TO PAY results. Bea's REQUESTED summary still shows PHP 500 owed by Dana. Neither Alex nor Bea owes a share.
 
 ## 12. Verification and acceptance criteria
 
@@ -673,6 +733,14 @@ These are tests to implement with the future application, not tests already exec
 - Retrying request creation with the same key creates exactly one card; mismatched reuse fails.
 - A partial payment reduces only the caller's own share; overpayment fails.
 - The request is Paid only when every participant is settled.
+
+### Delegation and filtered balances
+
+- With delegation disabled, accept self-requests, reject new delegated requests, and preserve attribution and matching retries for existing ones.
+- Reject inactive or unknown recipients. Verify creator-only cancellation, own-share payment permissions and a conflict on changing recipients with the same key.
+- Check all three directions against the delegated example. Reject directional queries without a member and cursors reused across directions.
+- Verify settled shares leave open TO PAY results while Paid and Cancelled retain historical shares. Check paid amounts versus cancelled remainders.
+- Verify totals span pages, count self-shares once, separate incoming and outgoing amounts, and group date-only results by requester.
 
 ### Dates and queries
 
@@ -704,6 +772,8 @@ These are tests to implement with the future application, not tests already exec
 - Active is selected by default, and empty tabs have explicit messages.
 - REQUEST PAY and POST PAY work on phone-width screens with keyboard navigation, visible focus, labeled fields, and readable validation errors.
 - Status is communicated with text, not color alone.
+- POST PAY: distinguish same-named bills by requester. Opening and closing Details preserves selections and amounts and offers no cancellation or payment actions.
+
 - POST PAY: selecting/deselecting cards and editing amounts updates Paying now and Left after immediately, and Left after always equals Total you owe − Paying now.
 - After the final payment, refetch removes the card from Active/Overdue and shows it in Paid.
 - Network errors preserve form input and do not falsely report success.

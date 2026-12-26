@@ -5,6 +5,22 @@ import { daysBetween, formatCalendarDate, isCalendarDate, msUntilNextMidnight } 
 import { COVER_MS, TILE_DURATION_MS, labelFor, pickVariant, tileDelay } from "@/components/transition/variants";
 import { batchFingerprint, deriveItemKey } from "@/server/batch-keys";
 import { recordBatchSchema } from "@/server/validation";
+import { passwordProblem } from "@/server/auth/password";
+
+describe("password policy", () => {
+  it("accepts 8–256 Unicode code points for user-chosen passwords", () => {
+    expect(passwordProblem("🔑".repeat(7), "user")).toContain("at least 8");
+    for (const length of [8, 15, 256]) {
+      expect(passwordProblem("🔑".repeat(length), "user")).toBeNull();
+    }
+    expect(passwordProblem("a".repeat(257), "user")).toContain("at most 256");
+  });
+
+  it("keeps the 15-character default for provisioning and admin resets", () => {
+    expect(passwordProblem("a".repeat(14))).toContain("at least 15");
+    expect(passwordProblem("a".repeat(15))).toBeNull();
+  });
+});
 
 describe("money parsing", () => {
   it("parses human decimals exactly", () => {

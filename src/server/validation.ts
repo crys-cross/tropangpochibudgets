@@ -47,6 +47,13 @@ export const createRequestSchema = z.discriminatedUnion("splitMode", [
 ]);
 export type CreateRequestInput = z.infer<typeof createRequestSchema>;
 
+export const editRequestSchema = z.strictObject({
+  revision: z.int().nonnegative(),
+  paidMinor: z.string().regex(/^\d+$/),
+  changes: z.union([createRequestSchema, z.strictObject({ payName: common.payName, description: common.description })]),
+});
+export type EditRequestInput = z.infer<typeof editRequestSchema>;
+
 export const recordPaymentSchema = z.strictObject({ amountMinor: minorAmount("Payment amount") });
 
 export const MAX_BATCH_ITEMS = 50;
