@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Page-change overlay. A grid of pixel tiles closes over the old page while
+   Page-change overlay. A grid of tiles closes over the old page while
    Pochi performs a routine for the destination, then the tiles open on the
-   new page. Sprites move in chunky steps(); only transform/opacity animate.
+   new page. Everything moves smoothly except face swaps; only transform/opacity animate.
    ========================================================================== */
 .tx {
   position: fixed;
@@ -28,16 +28,15 @@
 .tx__tile {
   display: block;
   background: var(--pine-900);
-  box-shadow: inset 0 4px 0 0 rgb(99 165 138 / 0.07);
   transform: scale(0);
 }
 
 .tx__tile[data-alt="1"] {
-  background: #153530;
+  background: var(--pine-850);
 }
 
 .tx[data-phase="cover"] .tx__tile {
-  animation: tile-in 220ms steps(4, jump-end) var(--din) both;
+  animation: tile-in 220ms ease-out var(--din) both;
 }
 
 .tx[data-phase="hold"] .tx__tile {
@@ -45,7 +44,7 @@
 }
 
 .tx[data-phase="reveal"] .tx__tile {
-  animation: tile-out 240ms steps(4, jump-end) var(--dout) both;
+  animation: tile-out 240ms ease-in var(--dout) both;
 }
 
 @keyframes tile-in {
@@ -98,17 +97,9 @@
 .tx__label {
   font-family: var(--font-display);
   font-size: var(--t-2xl);
-  font-weight: 700;
+  font-weight: 800;
   color: var(--gold-hi);
-  letter-spacing: 0.01em;
-  text-shadow:
-    0 3px 0 var(--cocoa),
-    3px 0 0 var(--cocoa),
-    -3px 0 0 var(--cocoa),
-    0 -3px 0 var(--cocoa),
-    3px 3px 0 var(--cocoa),
-    -3px 3px 0 var(--cocoa),
-    0 8px 0 rgb(6 18 15 / 0.5);
+  text-shadow: var(--text-edge);
   opacity: 0;
 }
 
@@ -151,7 +142,7 @@
 
 /* Props hidden unless a routine uses them */
 .tx__dust,
-.tx__hatcoin,
+.tx__glint,
 .tx__z {
   position: absolute;
   opacity: 0;
@@ -160,7 +151,7 @@
 /* --- Run (left / right) ---------------------------------------------------- */
 .tx--run-left .tx__body,
 .tx--run-right .tx__body {
-  animation: hop 300ms steps(3, jump-none) infinite;
+  animation: hop 300ms ease-in-out infinite;
 }
 
 .tx--run-right .tx__pochi {
@@ -226,14 +217,15 @@
   top: 228px;
   left: 176px;
   background: var(--mint-200);
-  box-shadow: 0 0 0 3px var(--cocoa);
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--line-sm) var(--outline);
 }
 .tx--run-right .tx__dust {
   left: 68px;
 }
 .tx--run-left .tx__dust,
 .tx--run-right .tx__dust {
-  animation: puff-left 420ms steps(4, jump-none) infinite;
+  animation: puff-left 420ms ease-out infinite;
 }
 .tx--run-right .tx__dust {
   animation-name: puff-right;
@@ -281,7 +273,10 @@
   display: block;
   width: 36px;
   height: 36px;
-  animation: coin-spin 720ms steps(1, end) infinite;
+}
+
+.tx__pickup-face {
+  animation: coin-spin 720ms linear infinite;
 }
 
 .tx__pickup-face,
@@ -290,55 +285,35 @@
   inset: 0;
 }
 
-.tx__pickup-face {
-  animation: coin-face 720ms steps(1, end) infinite;
-}
-
+/* The coin narrows to a sliver, and the edge-on picture shows for that moment. The edge sits
+   outside the squeeze, so it keeps its own thickness. */
 .tx__pickup-edge {
   opacity: 0;
   animation: coin-edge 720ms steps(1, end) infinite;
 }
 
 @keyframes coin-spin {
-  0% {
+  0%,
+  100% {
     transform: scaleX(1);
-  }
-  25% {
-    transform: scaleX(0.6);
+    animation-timing-function: ease-in;
   }
   50% {
-    transform: scaleX(1);
-  }
-  75% {
-    transform: scaleX(-0.6);
-  }
-}
-@keyframes coin-face {
-  0%,
-  37% {
-    opacity: 1;
-  }
-  38%,
-  62% {
-    opacity: 0;
-  }
-  63% {
-    opacity: 1;
+    transform: scaleX(0.12);
+    animation-timing-function: ease-out;
   }
 }
 @keyframes coin-edge {
   0%,
-  37% {
+  56%,
+  100% {
     opacity: 0;
   }
-  38%,
-  62% {
+  44% {
     opacity: 1;
   }
-  63% {
-    opacity: 0;
-  }
 }
+
 
 .tx[data-phase="cover"] .tx__pickup--in {
   animation: collect 420ms var(--spring) var(--at) both;
@@ -380,7 +355,7 @@
   }
 }
 
-/* --- Drop-in: lands from the sky, the coin pops off his head --------------- */
+/* --- Drop-in: lands from the sky, then a glint rises off his hat coin -------- */
 .tx--drop-in[data-phase="cover"] .tx__actor {
   animation: drop 560ms both;
 }
@@ -388,7 +363,7 @@
   animation: land-squash 560ms both;
 }
 .tx--drop-in[data-phase="hold"] .tx__body {
-  animation: idle-bob 640ms steps(2, jump-none) infinite;
+  animation: idle-bob 640ms var(--sway) infinite alternate;
 }
 .tx--drop-in[data-phase="reveal"] .tx__actor {
   animation: launch 620ms both;
@@ -397,14 +372,17 @@
   animation: crouch 620ms both;
 }
 
-/* Sits over the coin on Pochi's head (sprite pixels 96 to 152 across, 16 to 68 down). */
-.tx__hatcoin {
-  left: 104px;
-  top: 14px;
+/* Starts on the coin badge on his hat (centered at 122, 54 in the 256px picture). */
+.tx__glint {
+  left: 108px;
+  top: 40px;
 }
-.tx--drop-in[data-phase="hold"] .tx__hatcoin,
-.tx--drop-in[data-phase="reveal"] .tx__hatcoin {
-  animation: hatcoin 700ms var(--spring) both;
+.tx--drop-in[data-phase="hold"] .tx__glint {
+  animation: glint 620ms var(--ease-out) both;
+}
+/* The hold can be shorter than the glint, so it finishes while the tiles open. */
+.tx--drop-in[data-phase="reveal"] .tx__glint {
+  animation: glint 620ms var(--ease-out) both;
 }
 
 @keyframes drop {
@@ -480,18 +458,21 @@
     transform: translateY(-6px);
   }
 }
-@keyframes hatcoin {
+@keyframes glint {
   0% {
     opacity: 0;
-    transform: translateY(24px) scale(0.6);
+    transform: scale(0.3) rotate(-30deg);
   }
-  40% {
+  25% {
     opacity: 1;
-    transform: translateY(-64px) scale(1.1);
+    transform: translateY(-10px) scale(1.15) rotate(0deg);
+  }
+  60% {
+    opacity: 1;
   }
   100% {
-    opacity: 1;
-    transform: translateY(-48px) scale(1);
+    opacity: 0;
+    transform: translateY(-58px) scale(0.6) rotate(40deg);
   }
 }
 
@@ -533,7 +514,7 @@
   animation: settle 520ms var(--spring-soft) 120ms both;
 }
 .tx--snooze[data-phase="hold"] .tx__body {
-  animation: breathe 1100ms steps(2, jump-none) infinite;
+  animation: breathe 1100ms var(--sway) infinite alternate;
 }
 .tx--snooze[data-phase="reveal"] .tx__actor {
   animation: doze-off 560ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
@@ -544,10 +525,10 @@
   font-weight: 700;
   color: var(--gold-hi);
   text-shadow:
-    0 2px 0 var(--cocoa),
-    2px 0 0 var(--cocoa),
-    -2px 0 0 var(--cocoa),
-    0 -2px 0 var(--cocoa);
+    0 2px 0 var(--outline),
+    2px 0 0 var(--outline),
+    -2px 0 0 var(--outline),
+    0 -2px 0 var(--outline);
 }
 .tx__z--1 {
   left: 196px;
@@ -566,7 +547,7 @@
 }
 .tx--snooze[data-phase="cover"] .tx__z,
 .tx--snooze[data-phase="hold"] .tx__z {
-  animation: zed 1500ms steps(6, jump-none) infinite;
+  animation: zed 1500ms linear infinite;
 }
 .tx--snooze .tx__z--2 {
   animation-delay: 300ms !important;

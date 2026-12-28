@@ -431,7 +431,7 @@ export function PostPay({ initial, preselect }: { initial: PayableList; preselec
               <CoinIcon size={48} />
             </span>
             <h2 id="confirm-title" className="confirm__title">
-              Record {fmt(payingNow)}?
+              Record <span className="num">{fmt(payingNow)}</span>?
             </h2>
             <ul className="confirm__list">
               {rows.map((r) => (

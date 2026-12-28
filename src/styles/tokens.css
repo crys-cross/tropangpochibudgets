@@ -1,50 +1,63 @@
 /* ==========================================================================
    Tropang Pochi — design tokens
-   Palette derives from Pochi's own colors (brand_assets/README.md): the world is
-   a dusk pine meadow so his caramel fur and gold coin glow; teal + gold stay
-   reserved for interactive accents, exactly like his wallet, leaf sprout and coin.
+   Palette derives from Pochi himself (brand_assets/README.md): a dusk pine meadow so
+   his caramel fur and gold coin glow. Green and gold stay reserved for interactive
+   accents, like his hat, bag and coin.
    ========================================================================== */
 :root {
   /* World (deep pine dusk) */
-  --pine-950: #0d201b;
-  --pine-900: #12302a;
-  --pine-800: #183d34;
-  --pine-700: #214c40;
-  --pine-600: #2b5b4c;
+  --pine-950: #0f2f30;
+  --pine-900: #17433f;
+  --pine-850: #1a4b45;
+  --pine-800: #1d544c;
+  --pine-700: #2a6f62;
+  --pine-600: #3b8a77;
+  --sky-top: #123b40;
+  --sky-mid: #1b5a57;
+  --sky-low: #2f7a67; /* white text sits on this, so don't go lighter */
+  --star: #fff3cf;
 
-  /* Pochi accessory teal — primary interactive */
-  --teal: #39715e;
-  --teal-hi: #63a58a;
-  --teal-lo: #2a5547;
-  --teal-deep: #1f4136;
+  /* Pochi's green: second action, Active */
+  --teal: #287a61;
+  --teal-hi: #5cc39c;
+  --teal-lo: #1f6652;
+  --teal-deep: #174f41;
 
-  /* Paper (pale celadon panels) */
-  --mint-50: #f3f8ee;
-  --mint-100: #e4efda;
-  --mint-200: #d0e2c4;
-  --mint-300: #b3cfa6;
-  --mint-400: #8fb488;
+  /* Paper (pale panels) */
+  --white: #ffffff;
+  --mint-50: #fbfdf4;
+  --mint-100: #eef7e3;
+  --mint-200: #dcefd0;
+  --mint-300: #bfdfb6;
+  --mint-400: #8cc49a;
+  --paper-dull: #e9ece2; /* cancelled cards */
+  --cream: #f6f3df; /* trim on dark panels */
+  --cream-lo: #d6cfae;
 
-  /* Pochi's body + ink */
-  --cocoa: #4a3328;
-  --cocoa-2: #6b4d3d;
-  --cocoa-3: #8a6a57;
-  --caramel: #c58d56;
-  --caramel-lo: #a56e46;
-  --blush: #ea9a86;
+  /* Plum ink: outlines, and text on paper */
+  --outline: #41202f;
+  --cocoa: #41202f;
+  --cocoa-2: #65434a;
+  --cocoa-3: #7d5a5c;
+  --track: #6d4a55; /* empty meter segments */
 
   /* Coin gold */
-  --gold: #f0bc50;
-  --gold-hi: #ffe3a1;
-  --gold-lo: #b8842c;
-  --gold-deep: #8a5f1c;
+  --gold: #fcc751;
+  --gold-hi: #ffe699;
+  --gold-lo: #e79f35;
+  --gold-deep: #b86f22; /* sides of gold blocks, never text */
+  --gold-text: #7f4a10; /* gold-toned text on paper */
+  --gold-wash: #fff4d6;
 
   /* Overdue — a ripe berry, never the only status signal */
-  --berry: #b43f5a;
-  --berry-hi: #e48298;
-  --berry-lo: #7c2a3e;
+  --berry: #c0355a;
+  --berry-hi: #f39aae;
+  --berry-lo: #93203f;
+  --berry-deep: #66162d;
+  --berry-pale: #f6d9de;
+  --berry-wash: #fdecee;
 
-  /* One UI "art pixel" and the spacing scale (all multiples of 4) */
+  /* Room kept around every outlined block, and the spacing scale (all multiples of 4) */
   --px: 4px;
   --s1: 4px;
   --s2: 8px;
@@ -56,8 +69,19 @@
   --s8: 64px;
   --s9: 96px;
 
+  /* Outline width and corners. Bigger blocks get rounder corners. */
+  --line: 3px;
+  --line-sm: 2px;
+  --r-panel: 26px;
+  --r-card: 20px;
+  --r-btn: 16px;
+  --r-field: 14px;
+  --r-sm: 12px;
+  --r-xs: 8px;
+  --r-pill: 99px;
+
   /* Type */
-  --font-display: var(--font-pixel), "Courier New", monospace;
+  --font-display: var(--font-baloo), system-ui, sans-serif;
   --font-text: var(--font-rounded), system-ui, sans-serif;
   --t-xs: 0.8125rem;  /* 13 */
   --t-sm: 0.875rem;   /* 14 */
@@ -68,14 +92,27 @@
   --t-3xl: 2.4375rem; /* 39 */
   --t-4xl: 3.0625rem; /* 49 */
 
-  /* Motion: springy UI, stepped sprites */
+  /* Motion: springy controls, smooth sprites */
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --spring-soft: cubic-bezier(0.22, 1.2, 0.36, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sway: cubic-bezier(0.45, 0, 0.55, 1);
 
   /* Elevation: base (world) → raised (panels) → floating (dialogs, overlay) */
-  --shadow-raised: 0 24px 32px -18px rgb(6 20 16 / 0.65), 0 8px 12px -6px rgb(6 20 16 / 0.35);
-  --shadow-floating: 0 40px 64px -24px rgb(4 14 12 / 0.75), 0 16px 24px -12px rgb(240 188 80 / 0.12);
+  --shadow-raised: 0 22px 30px -14px rgb(7 30 32 / 0.55);
+  --shadow-card: 0 14px 20px -12px rgb(31 65 54 / 0.4);
+  --shadow-floating: 0 40px 64px -24px rgb(4 20 22 / 0.75), 0 16px 24px -12px rgb(252 199 81 / 0.12);
+
+  /* Ink edge for letters on the sky, and the drop under them */
+  --text-edge:
+    0 -2px 0 var(--outline), 2px 0 0 var(--outline), -2px 0 0 var(--outline), 0 2px 0 var(--outline),
+    1.5px 1.5px 0 var(--outline), -1.5px 1.5px 0 var(--outline), 1.5px -1.5px 0 var(--outline),
+    -1.5px -1.5px 0 var(--outline), 0 4px 0 var(--outline), 1.5px 4px 0 var(--outline), -1.5px 4px 0 var(--outline);
+
+  /* Focus: a gold band with an ink line outside it, so it shows on both paper and sky.
+     Components with their own box-shadow end it with var(--ring). */
+  --ring: 0 0 0 0 transparent;
+  --ring-on: 0 0 0 7px var(--gold);
 
   color-scheme: dark;
 }

@@ -19,8 +19,6 @@ body {
   font-size: var(--t-md);
   font-weight: 500;
   line-height: 1.7;
-  /* The pixel display font draws "fi" as a broken ligature ("filter" reads "Alter"). */
-  font-variant-ligatures: no-common-ligatures;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -60,8 +58,10 @@ a {
 }
 
 :focus-visible {
-  outline: 4px solid var(--gold);
-  outline-offset: 4px;
+  --ring: var(--ring-on);
+  outline: 2px solid var(--outline);
+  outline-offset: 7px;
+  box-shadow: var(--ring);
 }
 
 ::selection {
@@ -81,10 +81,8 @@ a {
   border: 0;
 }
 
-.pixelated,
 .pochi-mascot,
 .pochi-avatar {
-  image-rendering: pixelated;
   object-fit: contain;
   height: auto;
 }
@@ -123,4 +121,5 @@ a {
 /* Heading focus target after a page transition (no ring for programmatic focus). */
 [data-page-heading]:focus {
   outline: none;
+  box-shadow: none;
 }

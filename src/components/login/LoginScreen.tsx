@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useTransitionNav } from "../transition/TransitionProvider";
 import { PochiMascot, type Reaction } from "../Pochi";
-import { FloatingIsland } from "./FloatingIsland";
+import { FloatingIsland, LoginSky } from "./FloatingIsland";
 import { MotionToggle } from "../MotionToggle";
 import { BangIcon, CheckIcon, CoinIcon } from "../icons";
 import type { Me } from "@/shared/dto";
@@ -63,6 +63,7 @@ export function LoginScreen({ next }: { next: string }) {
     <div className="shell">
       <main className="login" id="main">
         <section className="login__scene" aria-hidden="true">
+          <LoginSky />
           <div className="login__float">
             <PochiMascot size={256} reaction={reaction.r} beat={reaction.beat} className="login__pochi" />
             <FloatingIsland />

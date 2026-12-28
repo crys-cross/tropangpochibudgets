@@ -13,7 +13,7 @@ import {
   tileDelay,
   type Variant,
 } from "./variants";
-import { CoinIcon, CoinEdgeIcon } from "../icons";
+import { CoinIcon, CoinEdgeIcon, SparkleIcon } from "../icons";
 import { isReducedMotion } from "@/lib/motion";
 
 type Phase = "idle" | "cover" | "hold" | "reveal";
@@ -37,8 +37,8 @@ type Ctx = { navigate: (href: string, opts?: NavOptions) => void; busy: boolean 
 const TransitionContext = createContext<Ctx>({ navigate: () => {}, busy: false });
 export const useTransitionNav = () => useContext(TransitionContext);
 
-const MASCOT = "/pochi/pochi-mascot.svg";
-const MASCOT_ASLEEP = "/pochi/pochi-mascot-blink.svg";
+const MASCOT = "/pochi/pochi-mascot.webp";
+const MASCOT_ASLEEP = "/pochi/pochi-mascot-blink.webp";
 
 function grid(vw: number, vh: number) {
   const tile = vw < 600 ? 48 : 64;
@@ -250,8 +250,8 @@ function Overlay({ scene }: { scene: Scene }) {
             <span className="tx__dust tx__dust--1" />
             <span className="tx__dust tx__dust--2" />
             <span className="tx__dust tx__dust--3" />
-            <span className="tx__hatcoin">
-              <CoinIcon size={40} />
+            <span className="tx__glint">
+              <SparkleIcon size={28} />
             </span>
             <span className="tx__z tx__z--1">z</span>
             <span className="tx__z tx__z--2">z</span>

@@ -1,4 +1,4 @@
-// Pochi sprites, always shown at integer scales with pixelated rendering.
+// Pochi's pictures, made from brand_assets by brand_assets/source/optimize.mjs.
 // Each sprite is a stack of same-silhouette frames (idle plus faces); CSS swaps them by opacity.
 /* eslint-disable @next/next/no-img-element */
 
@@ -33,12 +33,12 @@ function Sprite({ sprite, size, reaction, beat, face, alt, className, flip }: Sp
     <span className={classes} style={{ width: size, height: size }}>
       <span className="pochi__bob" key={`${reaction}-${beat ?? ""}`}>
         <span className={flip ? "pochi__frames pochi__frames--flip" : "pochi__frames"}>
-          <img className={`${img} pochi__frame pochi__frame--base`} src={`${base}.svg`} width={size} height={size} alt={alt} draggable={false} />
+          <img className={`${img} pochi__frame pochi__frame--base`} src={`${base}.webp`} width={size} height={size} alt={alt} draggable={false} />
           {frames.map((f) => (
             <img
               key={f}
               className={`${img} pochi__frame pochi__frame--${f}`}
-              src={`${base}-${f}.svg`}
+              src={`${base}-${f}.webp`}
               width={size}
               height={size}
               alt=""

@@ -117,19 +117,19 @@
 }
 
 .pochi--idle .pochi__bob {
-  animation: pochi-idle 1400ms steps(2, jump-none) infinite;
+  animation: pochi-idle 1400ms var(--sway) infinite alternate;
 }
 
 .pochi--hop .pochi__bob {
-  animation: pochi-hop 520ms steps(5, jump-none) both;
+  animation: pochi-hop 520ms ease-in-out both;
 }
 
 .pochi--cheer .pochi__bob {
-  animation: pochi-cheer 760ms steps(6, jump-none) both;
+  animation: pochi-cheer 760ms ease-in-out both;
 }
 
 .pochi--shake .pochi__bob {
-  animation: pochi-shake 420ms steps(6, jump-none) both;
+  animation: pochi-shake 420ms ease-in-out both;
 }
 
 @keyframes pochi-idle {
@@ -199,10 +199,8 @@
 .hud {
   position: relative;
   z-index: 2;
-  background: rgb(13 32 27 / 0.82);
-  box-shadow:
-    0 4px 0 0 var(--cocoa),
-    0 8px 0 0 rgb(6 18 15 / 0.4);
+  background: rgb(18 58 58 / 0.92);
+  box-shadow: 0 3px 0 0 var(--outline);
   backdrop-filter: blur(6px);
 }
 
@@ -229,7 +227,7 @@
   gap: var(--s3);
   font-family: var(--font-display);
   font-size: var(--t-lg);
-  font-weight: 700;
+  font-weight: 800;
   color: var(--gold-hi);
 }
 
@@ -242,7 +240,7 @@
 .hud__user {
   display: none;
   font-weight: 700;
-  color: var(--mint-200);
+  color: var(--mint-50);
 }
 
 @media (min-width: 600px) {
@@ -309,14 +307,52 @@
 }
 
 .login__scene {
+  position: relative;
   display: grid;
   place-items: center;
+  width: 100%;
+}
+
+/* Login has open sky around Pochi, so it gets its own stars and clouds. They scroll with him
+   and stay clear of the form. */
+.login__sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.login__sky .cloud--near {
+  top: -14%;
+  right: -8px;
+  width: 260px;
+}
+
+.login__sky .cloud--far {
+  display: none;
+  top: 34%;
+  left: -86px;
+  width: 200px;
+}
+
+@media (max-width: 899px) {
+  /* The island picture is wider than a phone. */
+  .login {
+    overflow-x: clip;
+  }
+  .login__sky .cloud--near {
+    top: 62%;
+    right: -56px;
+    width: 150px;
+  }
+  .login__sky .cloud--far {
+    display: block;
+  }
 }
 
 .login__float {
   display: grid;
   justify-items: center;
-  animation: island-float 2600ms steps(2, jump-none) infinite;
+  animation: island-float 2600ms var(--sway) infinite alternate;
 }
 
 .login__pochi {
@@ -326,9 +362,21 @@
 }
 
 .island {
+  position: relative;
+  display: block;
   width: 320px;
+  height: 125px;
+}
+
+/* The picture has empty room around the island, so it hangs outside its box. */
+.island img {
+  position: absolute;
+  top: -126px;
+  left: -190px;
+  width: 690px;
   height: auto;
-  filter: drop-shadow(0 32px 24px rgb(4 14 12 / 0.55));
+  max-width: none;
+  filter: drop-shadow(0 26px 18px rgb(7 30 32 / 0.45));
 }
 
 @keyframes island-float {
@@ -356,12 +404,9 @@
   align-items: center;
   gap: var(--s3);
   font-size: var(--t-3xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 800;
   color: var(--mint-50);
-  text-shadow:
-    0 4px 0 var(--cocoa),
-    0 8px 0 rgb(6 18 15 / 0.45);
+  text-shadow: var(--text-edge);
 }
 
 @media (min-width: 600px) {
@@ -380,7 +425,7 @@
 
 .login__lede {
   margin: var(--s3) 0 var(--s5);
-  color: var(--mint-200);
+  color: var(--mint-50);
   max-width: 40ch;
 }
 
@@ -396,7 +441,7 @@
   margin-top: var(--s4);
 }
 
-/* Keep me signed in: a pixel checkbox in the same bevel language as the chips */
+/* Keep me signed in: a block checkbox to match the chips */
 .remember {
   position: relative;
   margin-top: var(--s5);
@@ -425,16 +470,13 @@
   width: 24px;
   height: 24px;
   margin: 2px 2px 6px;
-  background: var(--mint-50);
+  background: var(--white);
+  border-radius: var(--r-xs);
   box-shadow:
-    0 -2px 0 0 var(--cocoa),
-    -2px 0 0 0 var(--cocoa),
-    2px 0 0 0 var(--cocoa),
-    0 2px 0 0 var(--cocoa),
-    0 6px 0 0 var(--mint-400),
-    -2px 6px 0 0 var(--cocoa),
-    2px 6px 0 0 var(--cocoa),
-    0 8px 0 0 var(--cocoa);
+    0 0 0 var(--line-sm) var(--outline),
+    0 5px 0 0 var(--mint-400),
+    0 5px 0 var(--line-sm) var(--outline),
+    var(--ring);
   transition: transform 220ms var(--spring);
 }
 
@@ -454,7 +496,7 @@
 .remember__label {
   font-family: var(--font-display);
   font-size: var(--t-md);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--cocoa);
   line-height: 1.4;
 }
@@ -484,8 +526,9 @@
 }
 
 .remember input:focus-visible + .remember__face .remember__box {
-  outline: 4px solid var(--gold);
-  outline-offset: 6px;
+  --ring: 0 2px 0 9px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 9px;
 }
 
 .login__submit {
@@ -493,9 +536,9 @@
 }
 
 .login__foot {
-  margin-top: var(--s4);
+  margin-top: 28px;
   font-size: var(--t-sm);
-  color: var(--mint-300);
+  color: var(--mint-50);
 }
 
 /* Dashboard hero: Pochi's dialog box ------------------------------------- */
@@ -513,24 +556,21 @@
   z-index: 2;
   width: 128px;
   height: 128px;
-  background: var(--pine-800);
+  background: radial-gradient(circle at 50% 38%, var(--teal-hi), var(--teal) 78%);
+  border-radius: 28px;
   box-shadow:
-    inset 0 4px 0 0 var(--pine-600),
-    0 -4px 0 0 var(--gold),
-    -4px 0 0 0 var(--gold),
-    4px 0 0 0 var(--gold),
-    0 4px 0 0 var(--gold),
-    0 -8px 0 0 var(--cocoa),
-    -8px 0 0 0 var(--cocoa),
-    8px 0 0 0 var(--cocoa),
-    0 8px 0 0 var(--cocoa),
-    0 16px 0 0 var(--gold-deep),
+    inset 0 4px 0 0 rgb(255 255 255 / 0.35),
+    0 0 0 5px var(--gold),
+    0 0 0 8px var(--outline),
+    0 9px 0 5px var(--gold-deep),
+    0 9px 0 8px var(--outline),
     var(--shadow-raised);
   overflow: hidden;
 }
 
-.hero__portrait .pochi {
-  margin-top: 6px;
+.hero__portrait .pochi__frames {
+  transform: scale(1.2);
+  transform-origin: 50% 100%;
 }
 
 .hero__dialog {
@@ -555,23 +595,21 @@
   position: absolute;
   top: -22px;
   right: var(--s5);
-  padding: 2px var(--s3);
+  padding: 2px var(--s4);
   background: var(--gold);
   color: var(--cocoa);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--t-sm);
+  border-radius: var(--r-sm);
   box-shadow:
-    0 -3px 0 0 var(--cocoa),
-    -3px 0 0 0 var(--cocoa),
-    3px 0 0 0 var(--cocoa),
-    0 3px 0 0 var(--cocoa);
+    inset 0 2px 0 0 var(--gold-hi),
+    0 0 0 var(--line) var(--outline);
 }
 
 .hero__hi {
   font-size: var(--t-3xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 800;
   color: var(--gold-hi);
 }
 
@@ -584,7 +622,7 @@
 .hero__line {
   margin-top: var(--s2);
   font-size: var(--t-lg);
-  color: var(--mint-100);
+  color: var(--mint-50);
   max-width: 52ch;
 }
 
@@ -609,6 +647,7 @@
 
 .action {
   --lift: 10px;
+  --btn-r: 22px;
   display: flex;
 }
 
@@ -620,6 +659,18 @@
   white-space: normal;
 }
 
+.action .btn__face::after {
+  left: 18px;
+  top: 9px;
+  width: 24px;
+  height: 6px;
+}
+
+.action .icon3d {
+  --grow: 14px;
+  margin-inline: 6px;
+}
+
 .action__text {
   display: grid;
   gap: 2px;
@@ -628,15 +679,14 @@
 
 .action__label {
   font-size: var(--t-xl);
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }
 
 .action__sub {
   font-family: var(--font-text);
   font-size: var(--t-sm);
   font-weight: 700;
-  opacity: 0.85;
 }
 
 /* Board: tabs + cards ------------------------------------------------------ */
@@ -662,17 +712,20 @@
   padding: var(--s2) var(--s4) var(--s3);
   border: 0;
   background: var(--teal-deep);
-  color: var(--mint-200);
+  color: var(--mint-100);
   font-family: var(--font-display);
   font-size: var(--t-lg);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  border-radius: 18px 18px 0 0;
+  /* The bottom line stands in for the panel's outline, which the tab covers. The focus ring
+     sits inside the tab because the row clips anything outside it. */
   box-shadow:
-    inset 0 4px 0 0 var(--teal-lo),
-    0 -4px 0 0 var(--cocoa),
-    -4px 0 0 0 var(--cocoa),
-    4px 0 0 0 var(--cocoa);
+    var(--ring),
+    inset 0 -9px 0 0 var(--outline),
+    inset 0 4px 0 0 var(--teal),
+    0 0 0 var(--line) var(--outline);
   transform: translateY(6px);
   transition: transform 240ms var(--spring);
 }
@@ -687,18 +740,18 @@
 }
 
 .tab:focus-visible {
-  outline: 4px solid var(--gold);
-  outline-offset: 4px;
+  --ring: inset 0 0 0 4px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: -6px;
 }
 
 .tab[aria-selected="true"] {
   background: var(--mint-100);
   color: var(--cocoa);
   box-shadow:
-    inset 0 4px 0 0 var(--mint-50),
-    0 -4px 0 0 var(--cocoa),
-    -4px 0 0 0 var(--cocoa),
-    4px 0 0 0 var(--cocoa);
+    var(--ring),
+    inset 0 4px 0 0 var(--white),
+    0 0 0 var(--line) var(--outline);
   transform: translateY(4px);
 }
 
@@ -714,6 +767,10 @@
   padding: 0 6px;
   background: var(--pine-950);
   color: var(--mint-100);
+  border-radius: var(--r-pill);
+  font-family: var(--font-text);
+  font-weight: 800;
+  line-height: 1;
   font-size: var(--t-sm);
 }
 
@@ -757,21 +814,18 @@
   padding: var(--s5) var(--s4) var(--s4);
   background: var(--mint-100);
   box-shadow:
-    inset 0 4px 0 0 var(--mint-50),
-    0 -4px 0 0 var(--cocoa),
-    -4px 0 0 0 var(--cocoa),
-    4px 0 0 0 var(--cocoa),
-    0 4px 0 0 var(--cocoa),
-    0 16px 0 0 var(--mint-400),
-    -4px 16px 0 0 var(--cocoa),
-    4px 16px 0 0 var(--cocoa),
-    0 20px 0 0 var(--cocoa),
+    inset 0 4px 0 0 var(--white),
+    0 0 0 var(--line) var(--outline),
+    0 14px 0 0 var(--mint-400),
+    0 14px 0 var(--line) var(--outline),
     var(--shadow-raised);
+  border-radius: 10px var(--r-panel) var(--r-panel) var(--r-panel);
   min-height: 240px;
 }
 
 @media (max-width: 519px) {
   .board__panel {
+    border-radius: 0 0 var(--r-panel) var(--r-panel);
     padding: var(--s4) var(--s3) var(--s3);
   }
   .card {
@@ -788,7 +842,7 @@
 .board__foot {
   margin-top: var(--s7);
   font-size: var(--t-sm);
-  color: var(--mint-300);
+  color: var(--mint-50);
   text-align: center;
 }
 
@@ -836,7 +890,6 @@
 /* PAY DETAIL card --------------------------------------------------------- */
 .card {
   --bg: var(--mint-50);
-  --bevel-hi: #ffffff;
   --bevel-lo: var(--mint-200);
   --depth: 8px;
   --depth-color: var(--mint-300);
@@ -844,12 +897,13 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  --shadow-raised: 0 18px 22px -16px rgb(31 65 54 / 0.45);
+  border-radius: var(--r-card);
+  --shadow-raised: var(--shadow-card);
 }
 
 .pay-card--overdue {
   --depth-color: var(--berry-hi);
-  --bevel-lo: #f2d9dc;
+  --bevel-lo: var(--berry-pale);
 }
 
 .pay-card--paid {
@@ -858,13 +912,13 @@
 
 .pay-card--cancelled {
   --depth-color: var(--cocoa-3);
-  --bg: #e9ece2;
+  --bg: var(--paper-dull);
 }
 
 .pay-card--cancelled .pay-card__title {
   text-decoration: line-through;
   text-decoration-thickness: 2px;
-  text-decoration-color: rgb(74 51 40 / 0.45);
+  text-decoration-color: rgb(65 32 47 / 0.45);
 }
 
 .pay-card__top {
@@ -934,12 +988,13 @@
   margin-top: var(--s4);
   padding: var(--s3) var(--s4);
   background: var(--mint-200);
-  box-shadow: inset 0 4px 0 0 var(--mint-300);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 3px 0 0 var(--mint-300);
 }
 
 .pay-card__mine-title {
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 700;
   font-size: var(--t-sm);
   color: var(--cocoa);
 }
@@ -967,8 +1022,24 @@
 }
 
 @media (max-width: 519px) {
+  /* Amounts stay on one line; a wide one takes room from its neighbors, then a row of its own. */
+  .mine-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--s1) var(--s2);
+  }
+  .mine-grid > div {
+    flex: 1 0 auto;
+    min-width: calc((100% - var(--s2) * 2) / 3);
+  }
   .mine-grid dd {
-    font-size: var(--t-sm);
+    font-size: var(--t-xs);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .pay-card__mine {
+    padding-inline: var(--s3);
   }
 }
 
@@ -1013,7 +1084,6 @@
 .empty__title {
   font-size: var(--t-2xl);
   font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
 .empty__text p {
@@ -1040,10 +1110,9 @@
 
 .page-title {
   font-size: var(--t-3xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 800;
   color: var(--mint-50);
-  text-shadow: 0 4px 0 var(--cocoa);
+  text-shadow: var(--text-edge);
   overflow-wrap: anywhere;
 }
 
@@ -1055,7 +1124,7 @@
 
 .page-intro {
   margin-top: var(--s3);
-  color: var(--mint-200);
+  color: var(--mint-50);
   max-width: 60ch;
 }
 
@@ -1124,8 +1193,11 @@
   padding: 0 4px;
   background: var(--gold);
   color: var(--cocoa);
+  font-family: var(--font-text);
+  font-weight: 800;
   font-size: var(--t-xs);
-  box-shadow: 0 0 0 2px var(--cocoa);
+  border-radius: var(--r-pill);
+  box-shadow: 0 0 0 2px var(--outline);
 }
 
 @media (max-width: 519px) {
@@ -1213,11 +1285,11 @@
   }
 }
 
-/* Native select in the pixel input style, with a pixel caret */
+/* Native select in the input style, with our own caret (its color is --outline) */
 select.input.select {
   padding-right: 40px;
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='8' shape-rendering='crispEdges'%3E%3Cpath fill='%234a3328' d='M0 0h14v2H0zM2 2h10v2H2zM4 4h6v2H4zM6 6h2v2H6z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2341202f' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l5 5 5-5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 14px center;
 }
@@ -1261,7 +1333,8 @@ select.input.select:disabled {
   padding: var(--s4);
   background: var(--mint-50);
   color: var(--cocoa);
-  border-left: var(--px) solid var(--teal);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 3px 0 0 var(--mint-200), 0 0 0 var(--line-sm) var(--teal);
   font-size: var(--t-sm);
   line-height: 1.7;
 }

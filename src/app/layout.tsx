@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { M_PLUS_Rounded_1c, Pixelify_Sans } from "next/font/google";
+import { Baloo_2, M_PLUS_Rounded_1c } from "next/font/google";
 import { WorldBackdrop } from "@/components/world/WorldBackdrop";
 import { TransitionProvider } from "@/components/transition/TransitionProvider";
 import { SettingsProvider } from "@/lib/settings";
@@ -14,7 +14,7 @@ import "@/styles/transition.css";
 import "@/styles/pages.css";
 import "@/styles/forms.css";
 
-const pixel = Pixelify_Sans({ subsets: ["latin"], variable: "--font-pixel", display: "swap" });
+const baloo = Baloo_2({ subsets: ["latin"], variable: "--font-baloo", display: "swap" });
 const rounded = M_PLUS_Rounded_1c({
   subsets: ["latin"],
   weight: ["400", "500", "700", "800"],
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0d201b",
+  themeColor: "#123b40",
   width: "device-width",
   initialScale: 1,
 };
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // data-motion is set before paint by the boot script, so React must not "correct" it.
-    <html lang="en" className={`${pixel.variable} ${rounded.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${baloo.variable} ${rounded.variable}`} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
       </head>

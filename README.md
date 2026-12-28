@@ -128,12 +128,12 @@ migrations 004 and 005 and the updated code in place so existing requests still 
 
 ## Pochi's page changes
 
-Each navigation closes a grid of pixel tiles, Pochi performs a routine for the destination, then
+Each navigation closes a grid of tiles, Pochi performs a routine for the destination, then
 the tiles open on the new page. The logic is in `src/components/transition/`.
 
 | Move | Routine |
 | --- | --- |
-| Log in or set password → dashboard | **Drop-in.** Pochi lands from the sky and the coin pops off his head. Iris close and open. |
+| Log in or set password → dashboard | **Drop-in.** Pochi lands from the sky and his hat coin glints. Iris close and open. |
 | Dashboard → Request pay / Post pay | **Run left.** Pochi hops across collecting coins. The tile wave follows him. |
 | Any page → dashboard | **Run right.** The same run, mirrored. |
 | Open pay details | **Peek.** Pochi pops up from below and looks around. Checker dissolve. |

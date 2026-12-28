@@ -1,35 +1,32 @@
 /* ==========================================================================
-   Pixel UI primitives. Every surface is a 2.5D block: a top face with bevels,
-   a notched 4px cocoa outline, and a front face (depth) below it.
+   UI primitives. Every surface is a rounded toy block: a top face with bevels,
+   a 3px ink outline, and a solid front face (depth) below it. Blocks keep 4px of
+   room around them (--px) for that outline.
    Only transform/opacity ever animate.
    ========================================================================== */
 
-/* Notched outline + front face, reusable through custom properties ---------- */
+/* Outline + front face, reusable through custom properties ------------------- */
 .panel,
 .card,
 .dialog-box {
   --bg: var(--mint-100);
   --ink: var(--cocoa);
-  --bevel-hi: var(--mint-50);
+  --bevel-hi: var(--white);
   --bevel-lo: var(--mint-200);
   --depth-color: var(--mint-400);
-  --edge: var(--cocoa);
+  --edge: var(--outline);
   --depth: 12px;
   position: relative;
   background: var(--bg);
   color: var(--ink);
   margin: var(--px) var(--px) calc(var(--depth) + var(--px));
+  border-radius: var(--r-panel);
   box-shadow:
-    inset 0 var(--px) 0 0 var(--bevel-hi),
-    inset 0 calc(var(--px) * -1) 0 0 var(--bevel-lo),
-    0 calc(var(--px) * -1) 0 0 var(--edge),
-    calc(var(--px) * -1) 0 0 0 var(--edge),
-    var(--px) 0 0 0 var(--edge),
-    0 var(--px) 0 0 var(--edge),
+    inset 0 4px 0 0 var(--bevel-hi),
+    inset 0 -5px 0 0 var(--bevel-lo),
+    0 0 0 var(--line) var(--edge),
     0 var(--depth) 0 0 var(--depth-color),
-    calc(var(--px) * -1) var(--depth) 0 0 var(--edge),
-    var(--px) var(--depth) 0 0 var(--edge),
-    0 calc(var(--depth) + var(--px)) 0 0 var(--edge),
+    0 var(--depth) 0 var(--line) var(--edge),
     var(--shadow-raised);
 }
 
@@ -47,26 +44,24 @@
 .dialog-box {
   --bg: var(--pine-900);
   --ink: var(--mint-100);
-  --bevel-hi: var(--pine-700);
-  --bevel-lo: var(--pine-950);
-  --depth-color: var(--pine-950);
-  --edge: var(--cocoa);
+  --depth-color: var(--cream-lo);
+  box-shadow:
+    inset 0 0 0 4px var(--cream),
+    inset 0 9px 0 0 var(--pine-700),
+    0 0 0 var(--line) var(--edge),
+    0 var(--depth) 0 0 var(--depth-color),
+    0 var(--depth) 0 var(--line) var(--edge),
+    var(--shadow-raised);
 }
 
 .panel--inset {
   --bg: var(--mint-200);
-  --bevel-hi: var(--mint-300);
-  --bevel-lo: var(--mint-100);
-  --depth: 4px;
-  --depth-color: var(--cocoa);
   padding: var(--s4);
-  box-shadow:
-    inset 0 var(--px) 0 0 var(--bevel-hi),
-    0 calc(var(--px) * -1) 0 0 var(--edge),
-    calc(var(--px) * -1) 0 0 0 var(--edge),
-    var(--px) 0 0 0 var(--edge),
-    0 var(--px) 0 0 var(--edge);
   margin: var(--px);
+  border-radius: var(--r-field);
+  box-shadow:
+    inset 0 3px 0 0 var(--mint-300),
+    0 0 0 var(--line) var(--edge);
 }
 
 .panel-title {
@@ -95,6 +90,8 @@
   --base: var(--teal-deep);
   --label: var(--mint-50);
   --lift: 8px;
+  --btn-r: var(--r-btn);
+  --glint: 0.75;
   position: relative;
   display: inline-flex;
   margin: var(--px) var(--px) calc(var(--px) + var(--lift));
@@ -113,12 +110,10 @@
   position: absolute;
   inset: var(--lift) 0 calc(var(--lift) * -1) 0;
   background: var(--base);
+  border-radius: var(--btn-r);
   box-shadow:
-    0 calc(var(--px) * -1) 0 0 var(--cocoa),
-    calc(var(--px) * -1) 0 0 0 var(--cocoa),
-    var(--px) 0 0 0 var(--cocoa),
-    0 var(--px) 0 0 var(--cocoa),
-    0 18px 24px -14px rgb(6 20 16 / 0.7);
+    0 0 0 var(--line) var(--outline),
+    0 14px 18px -8px rgb(7 30 32 / 0.5);
 }
 
 .btn__face {
@@ -134,19 +129,31 @@
   color: var(--label);
   font-family: var(--font-display);
   font-size: var(--t-lg);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.1;
-  letter-spacing: 0.01em;
   white-space: nowrap;
+  border-radius: var(--btn-r);
   box-shadow:
-    inset 0 var(--px) 0 0 var(--face-hi),
-    inset 0 calc(var(--px) * -1) 0 0 var(--face-lo),
-    0 calc(var(--px) * -1) 0 0 var(--cocoa),
-    calc(var(--px) * -1) 0 0 0 var(--cocoa),
-    var(--px) 0 0 0 var(--cocoa),
-    0 var(--px) 0 0 var(--cocoa);
+    inset 0 3px 0 0 var(--face-hi),
+    inset 0 -5px 0 0 var(--face-lo),
+    0 0 0 var(--line) var(--outline),
+    var(--ring);
   transform: translateY(0);
   transition: transform 260ms var(--spring);
+}
+
+/* A small highlight, as if the block were glossy. */
+.btn__face::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 7px;
+  width: 16px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--white);
+  opacity: var(--glint);
+  transform: rotate(-7deg);
 }
 
 .btn:hover .btn__face {
@@ -156,16 +163,17 @@
 .btn:active .btn__face {
   transform: translateY(var(--lift));
   transition-duration: 70ms;
-  transition-timing-function: steps(2, end);
+  transition-timing-function: ease-out;
 }
 
 .btn:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .btn:focus-visible .btn__face {
-  outline: 4px solid var(--gold-hi);
-  outline-offset: 6px;
+  outline: 2px solid var(--outline);
+  outline-offset: 7px;
 }
 
 .btn[disabled],
@@ -176,6 +184,7 @@
   --face-lo: var(--mint-400);
   --base: var(--cocoa-3);
   --label: var(--cocoa-2);
+  --glint: 0;
 }
 
 .btn[disabled]:hover .btn__face,
@@ -194,23 +203,25 @@
 }
 
 .btn--paper {
-  --face: var(--mint-100);
-  --face-hi: var(--mint-50);
-  --face-lo: var(--mint-300);
+  --face: var(--mint-50);
+  --face-hi: var(--white);
+  --face-lo: var(--mint-200);
   --base: var(--mint-400);
   --label: var(--cocoa);
+  --glint: 0;
 }
 
 .btn--berry {
   --face: var(--berry);
   --face-hi: var(--berry-hi);
   --face-lo: var(--berry-lo);
-  --base: #5a1d2c;
+  --base: var(--berry-deep);
   --label: var(--mint-50);
 }
 
 .btn--sm {
   --lift: 6px;
+  --btn-r: var(--r-sm);
 }
 
 .btn--sm .btn__face {
@@ -220,12 +231,19 @@
   gap: var(--s2);
 }
 
+.btn--sm .btn__face::after {
+  left: 7px;
+  top: 5px;
+  width: 9px;
+  height: 4px;
+}
+
 .btn--block {
   display: flex;
   width: calc(100% - var(--px) * 2);
 }
 
-/* Quiet text link with pixel underline */
+/* Quiet text link */
 .link {
   display: inline-flex;
   align-items: center;
@@ -234,6 +252,7 @@
   color: var(--gold-hi);
   font-family: var(--font-display);
   font-size: var(--t-md);
+  font-weight: 600;
   text-decoration: none;
   background: none;
   border: 0;
@@ -242,6 +261,12 @@
   background-size: 100% 2px;
   background-position: 0 100%;
   background-repeat: no-repeat;
+}
+
+.link:focus-visible {
+  --ring: 0 0 0 4px var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
 .link > svg {
@@ -257,6 +282,7 @@
 }
 
 .panel .link,
+.board__panel .link,
 .card .link,
 .notice .link {
   color: var(--teal-lo);
@@ -276,7 +302,7 @@
 .field__label {
   font-family: var(--font-display);
   font-size: var(--t-md);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--cocoa);
 }
 
@@ -304,25 +330,28 @@
   line-height: 1.5;
 }
 
+.field__error > svg {
+  flex: none;
+  margin-top: 5px;
+}
+
 .input {
-  --edge: var(--cocoa);
+  --edge: var(--outline);
   width: calc(100% - var(--px) * 2);
   margin: var(--px);
   min-height: 48px;
   padding: var(--s2) var(--s3);
   border: 0;
-  border-radius: 0;
-  background: var(--mint-50);
+  border-radius: var(--r-field);
+  background: var(--white);
   color: var(--cocoa);
   font-family: var(--font-text);
   font-weight: 500;
   font-size: var(--t-md);
   box-shadow:
-    inset 0 var(--px) 0 0 var(--mint-300),
-    0 calc(var(--px) * -1) 0 0 var(--edge),
-    calc(var(--px) * -1) 0 0 0 var(--edge),
-    var(--px) 0 0 0 var(--edge),
-    0 var(--px) 0 0 var(--edge);
+    inset 0 4px 0 0 var(--mint-200),
+    0 0 0 var(--line) var(--edge),
+    var(--ring);
   appearance: none;
 }
 
@@ -331,14 +360,19 @@
   opacity: 1;
 }
 
-.input:focus-visible {
-  outline: 4px solid var(--gold);
-  outline-offset: 4px;
+/* Locked fields look flat, not like a slot to type in. */
+.input:disabled {
+  background-color: var(--mint-200);
+  box-shadow: 0 0 0 var(--line-sm) var(--cocoa-3);
+  color: var(--cocoa-2);
+  -webkit-text-fill-color: var(--cocoa-2);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .input[aria-invalid="true"] {
   --edge: var(--berry);
-  background: #fbefee;
+  background: var(--berry-wash);
 }
 
 textarea.input {
@@ -381,18 +415,17 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px var(--s2) 2px 6px;
+  padding: 2px 10px 2px var(--s2);
   margin: var(--px);
   font-family: var(--font-display);
   font-size: var(--t-sm);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.4;
   white-space: nowrap;
+  border-radius: var(--r-pill);
   box-shadow:
-    0 -2px 0 0 var(--cocoa),
-    -2px 0 0 0 var(--cocoa),
-    2px 0 0 0 var(--cocoa),
-    0 2px 0 0 var(--cocoa);
+    inset 0 2px 0 0 rgb(255 255 255 / 0.3),
+    0 0 0 var(--line-sm) var(--outline);
 }
 
 .tag--active {
@@ -410,30 +443,38 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   color: var(--cocoa);
 }
 
-/* Coin meter: an HP-style segmented bar ------------------------------------- */
+/* Coin meter: ten segments that fill with gold ------------------------------- */
 .meter {
   display: grid;
   grid-template-columns: repeat(10, 1fr);
   gap: 3px;
-  padding: 3px;
+  padding: 4px;
   margin: var(--px);
-  background: var(--cocoa);
+  background: var(--outline);
+  border-radius: var(--r-pill);
 }
 
 .meter__seg {
-  height: 12px;
-  background: var(--pine-700);
-  box-shadow: inset 0 3px 0 0 var(--pine-800);
+  height: 10px;
+  background: var(--track);
+  border-radius: 3px;
+}
+
+.meter__seg:first-child {
+  border-radius: 9px 3px 3px 9px;
+}
+
+.meter__seg:last-child {
+  border-radius: 3px 9px 9px 3px;
 }
 
 .meter__seg[data-on="true"] {
   background: var(--gold);
-  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -3px 0 0 var(--gold-lo);
+  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -2px 0 0 var(--gold-lo);
 }
 
 .meter__seg[data-half="true"] {
-  background: linear-gradient(90deg, var(--gold) 50%, var(--pine-700) 50%);
-  box-shadow: inset 0 3px 0 0 rgb(255 227 161 / 0.5);
+  background: linear-gradient(90deg, var(--gold) 50%, var(--track) 50%);
 }
 
 /* Alerts / notices ------------------------------------------------------------ */
@@ -448,10 +489,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   font-size: var(--t-sm);
   line-height: 1.6;
   box-shadow:
-    0 -2px 0 0 var(--cocoa),
-    -2px 0 0 0 var(--cocoa),
-    2px 0 0 0 var(--cocoa),
-    0 2px 0 0 var(--cocoa);
+    0 0 0 var(--line-sm) var(--outline),
+    var(--ring);
+  border-radius: var(--r-field);
 }
 
 .notice > svg {
@@ -460,12 +500,12 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 }
 
 .notice--error {
-  background: #fbeaec;
+  background: var(--berry-wash);
   color: var(--berry-lo);
 }
 
 .notice--success {
-  background: #fff4d6;
+  background: var(--gold-wash);
 }
 
 .notice strong {
@@ -478,8 +518,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   grid-auto-flow: column;
   gap: 0;
   margin: var(--px);
-  background: var(--cocoa);
+  background: var(--outline);
   padding: var(--px);
+  border-radius: var(--r-btn);
 }
 
 .segmented__opt {
@@ -499,15 +540,16 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   padding: var(--s2) var(--s5);
   font-family: var(--font-display);
   font-weight: 600;
-  color: var(--mint-200);
+  color: var(--mint-100);
   background: var(--teal-deep);
+  border-radius: var(--r-sm);
   transition: transform 200ms var(--spring);
 }
 
 .segmented__opt input:checked + span {
   background: var(--gold);
   color: var(--cocoa);
-  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -3px 0 0 var(--gold-lo);
+  box-shadow: inset 0 3px 0 0 var(--gold-hi), inset 0 -3px 0 0 var(--gold-lo), var(--ring);
 }
 
 .segmented__opt input:hover:not(:checked) + span {
@@ -519,8 +561,9 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 }
 
 .segmented__opt input:focus-visible + span {
-  outline: 4px solid var(--gold-hi);
-  outline-offset: 4px;
+  --ring: 0 0 0 4px var(--outline), 0 0 0 8px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 8px;
   position: relative;
   z-index: 1;
 }
@@ -558,14 +601,11 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   color: var(--cocoa);
   font-weight: 700;
   box-shadow:
-    0 -2px 0 0 var(--cocoa),
-    -2px 0 0 0 var(--cocoa),
-    2px 0 0 0 var(--cocoa),
-    0 2px 0 0 var(--cocoa),
+    0 0 0 var(--line-sm) var(--outline),
     0 6px 0 0 var(--mint-400),
-    -2px 6px 0 0 var(--cocoa),
-    2px 6px 0 0 var(--cocoa),
-    0 8px 0 0 var(--cocoa);
+    0 6px 0 var(--line-sm) var(--outline),
+    var(--ring);
+  border-radius: var(--r-field);
   transition: transform 220ms var(--spring);
 }
 
@@ -574,6 +614,7 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   place-items: center;
   width: 28px;
   height: 28px;
+  border-radius: 50%;
   background: var(--mint-300);
   color: var(--cocoa);
   font-family: var(--font-text);
@@ -609,8 +650,28 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 }
 
 .chip input:focus-visible + .chip__face {
-  outline: 4px solid var(--gold);
-  outline-offset: 6px;
+  --ring: 0 3px 0 9px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 10px;
+}
+
+.chip input:disabled,
+.segmented__opt input:disabled {
+  cursor: not-allowed;
+}
+
+.chip input:disabled + .chip__face {
+  color: var(--cocoa-2);
+  box-shadow: 0 0 0 var(--line-sm) var(--cocoa-3);
+  transform: none;
+}
+
+.chip input:disabled:not(:checked) + .chip__face {
+  background: var(--mint-200);
+}
+
+.segmented__opt input:disabled + span {
+  transform: none;
 }
 
 /* Definition stats ---------------------------------------------------------- */
@@ -640,6 +701,21 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
+}
+
+/* Three across; an amount too wide for its third moves to the next row, never mid-number. */
+@media (min-width: 520px) {
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .stats > div {
+    flex: 1 0 auto;
+    min-width: calc((100% - var(--s3) * 2) / 3);
+  }
+  .stats dd {
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 519px) {
@@ -673,7 +749,7 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 }
 
 .modal::backdrop {
-  background: rgb(6 18 15 / 0.72);
+  background: rgb(8 30 32 / 0.72);
 }
 
 .modal[open] .dialog-box {
@@ -681,21 +757,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 }
 
 .dialog-box {
-  --depth: 12px;
+  --shadow-raised: var(--shadow-floating);
   padding: var(--s5);
-  box-shadow:
-    inset 0 var(--px) 0 0 var(--bevel-hi),
-    inset 0 calc(var(--px) * -1) 0 0 var(--bevel-lo),
-    0 calc(var(--px) * -1) 0 0 var(--mint-100),
-    calc(var(--px) * -1) 0 0 0 var(--mint-100),
-    var(--px) 0 0 0 var(--mint-100),
-    0 var(--px) 0 0 var(--mint-100),
-    0 calc(var(--px) * -2) 0 0 var(--cocoa),
-    calc(var(--px) * -2) 0 0 0 var(--cocoa),
-    calc(var(--px) * 2) 0 0 0 var(--cocoa),
-    0 calc(var(--px) * 2) 0 0 var(--cocoa),
-    0 var(--depth) 0 0 var(--depth-color),
-    var(--shadow-floating);
 }
 
 @keyframes modal-pop {
@@ -712,7 +775,8 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 /* Skeleton loader blocks ---------------------------------------------------- */
 .skeleton {
   background: var(--mint-200);
-  animation: skel 1.2s steps(2, jump-none) infinite;
+  border-radius: var(--r-xs);
+  animation: skel 1.4s var(--sway) infinite;
 }
 
 @keyframes skel {
@@ -739,4 +803,21 @@ input[type="date"].input::-webkit-calendar-picker-indicator {
 .tag--cancelled {
   background: var(--cocoa-2);
   color: var(--mint-100);
+}
+
+/* Rendered icons ------------------------------------------------------------- */
+/* The box keeps the icon's size in the layout; the picture may grow past it. */
+.icon3d {
+  --grow: 8%;
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.icon3d img {
+  position: absolute;
+  inset: calc(var(--grow) * -1);
+  width: calc(100% + var(--grow) * 2);
+  height: calc(100% + var(--grow) * 2);
+  max-width: none;
 }

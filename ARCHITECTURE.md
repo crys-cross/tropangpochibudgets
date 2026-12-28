@@ -51,6 +51,7 @@ Browser → page (session) → the same services for its first data
 | `src/shared/` | Money, split and date helpers, and response types, used by browser and server |
 | `src/lib/` | Browser API client, live refresh, settings |
 | `src/proxy.ts` | Content Security Policy for each page |
+| `public/pochi/` | Artwork the app loads, made from `brand_assets/` by `brand_assets/source/optimize.mjs` |
 | `migrations/`, `scripts/`, `ops/` | Schema, owner commands, production database role |
 
 The server decides identity, balances and status. The browser may preview them, using the same shared code, but the server always recalculates.

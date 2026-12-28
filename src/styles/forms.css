@@ -7,7 +7,7 @@
   font-weight: 700;
   color: var(--mint-50);
   margin-bottom: var(--s4);
-  text-shadow: 0 3px 0 var(--cocoa);
+  text-shadow: var(--text-edge);
 }
 
 .narrow {
@@ -65,8 +65,8 @@
 .fieldset + .fieldset {
   margin-top: var(--s6);
   padding-top: var(--s6);
-  background-image: linear-gradient(90deg, var(--mint-300) 50%, transparent 50%);
-  background-size: 8px 4px;
+  background-image: radial-gradient(circle, var(--mint-300) 2px, transparent 2.5px);
+  background-size: 12px 5px;
   background-repeat: repeat-x;
   background-position: 0 0;
 }
@@ -121,9 +121,10 @@
 .chip__you {
   display: inline-block;
   margin-left: 2px;
-  padding: 0 6px;
+  padding: 0 8px;
   background: var(--teal);
   color: var(--mint-50);
+  border-radius: var(--r-pill);
   font-size: var(--t-xs);
   font-weight: 700;
   line-height: 1.6;
@@ -161,11 +162,9 @@
   padding: 0;
   background: var(--mint-50);
   box-shadow:
-    inset 0 4px 0 0 var(--mint-200),
-    0 -2px 0 0 var(--cocoa),
-    -2px 0 0 0 var(--cocoa),
-    2px 0 0 0 var(--cocoa),
-    0 2px 0 0 var(--cocoa);
+    inset 0 3px 0 0 var(--mint-200),
+    0 0 0 var(--line-sm) var(--outline);
+  border-radius: var(--r-field);
   margin: 2px;
 }
 
@@ -179,9 +178,9 @@
 }
 
 .alloc-row + .alloc-row {
-  background-image: linear-gradient(90deg, var(--mint-300) 50%, transparent 50%);
-  background-size: 8px 2px;
-  background-repeat: repeat-x;
+  background-image: linear-gradient(var(--mint-200), var(--mint-200));
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
 }
 
 .alloc-row__name {
@@ -201,7 +200,7 @@
 .alloc-row__extra {
   font-size: var(--t-xs);
   font-weight: 700;
-  color: var(--gold-deep);
+  color: var(--gold-text);
 }
 
 .alloc-row__input {
@@ -227,6 +226,7 @@
   align-items: center;
   margin: var(--s4) 2px 0;
   padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
   font-weight: 700;
   font-size: var(--t-sm);
 }
@@ -242,7 +242,7 @@
 }
 
 .balance--off {
-  background: #fbeaec;
+  background: var(--berry-wash);
   color: var(--berry-lo);
 }
 
@@ -295,30 +295,19 @@
   margin: 4px 4px 12px;
   background: var(--mint-100);
   color: var(--cocoa);
+  --side: var(--mint-400);
+  border-radius: var(--r-card);
   box-shadow:
-    inset 0 4px 0 0 var(--mint-50),
-    0 -4px 0 0 var(--cocoa),
-    -4px 0 0 0 var(--cocoa),
-    4px 0 0 0 var(--cocoa),
-    0 4px 0 0 var(--cocoa),
-    0 8px 0 0 var(--mint-400),
-    -4px 8px 0 0 var(--cocoa),
-    4px 8px 0 0 var(--cocoa),
-    0 12px 0 0 var(--cocoa);
+    inset 0 4px 0 0 var(--white),
+    0 0 0 var(--line) var(--outline),
+    0 8px 0 0 var(--side),
+    0 8px 0 var(--line) var(--outline),
+    var(--ring);
   transition: transform 240ms var(--spring);
 }
 
 .share-opt--overdue .share-opt__body {
-  box-shadow:
-    inset 0 4px 0 0 var(--mint-50),
-    0 -4px 0 0 var(--cocoa),
-    -4px 0 0 0 var(--cocoa),
-    4px 0 0 0 var(--cocoa),
-    0 4px 0 0 var(--cocoa),
-    0 8px 0 0 var(--berry-hi),
-    -4px 8px 0 0 var(--cocoa),
-    4px 8px 0 0 var(--cocoa),
-    0 12px 0 0 var(--cocoa);
+  --side: var(--berry-hi);
 }
 
 .share-opt:hover .share-opt__body {
@@ -344,12 +333,14 @@
   height: 16px;
   margin-top: -8px;
   background: var(--gold);
-  box-shadow: 0 0 0 3px var(--cocoa);
+  border-radius: 6px 0 0 6px;
+  box-shadow: 0 0 0 var(--line) var(--outline);
 }
 
 .share-opt input:focus-visible + .share-opt__body {
-  outline: 4px solid var(--gold);
-  outline-offset: 8px;
+  --ring: 0 4px 0 11px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 13px;
 }
 
 .share-opt__top {
@@ -411,7 +402,8 @@
   margin-top: var(--s5);
   padding: var(--s3) var(--s4);
   background: var(--mint-200);
-  box-shadow: inset 0 4px 0 0 var(--mint-300);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 3px 0 0 var(--mint-300);
 }
 
 .pay-form__amount {
@@ -427,7 +419,7 @@
   margin: calc(var(--s2) * -1) 0 var(--s4);
   font-size: var(--t-sm);
   font-weight: 700;
-  color: var(--mint-200);
+  color: var(--mint-50);
 }
 
 .share-opt__head {
@@ -443,9 +435,10 @@
   width: 24px;
   height: 24px;
   margin-left: 3px;
-  background: var(--mint-50);
+  background: var(--white);
   color: var(--cocoa);
-  box-shadow: 0 0 0 3px var(--cocoa), inset 0 -3px 0 0 var(--mint-300);
+  border-radius: var(--r-xs);
+  box-shadow: 0 0 0 var(--line) var(--outline), inset 0 -3px 0 0 var(--mint-300);
 }
 
 .share-opt__box svg {
@@ -458,7 +451,7 @@
 
 .share-opt[data-on="true"] .share-opt__box {
   background: var(--gold);
-  box-shadow: 0 0 0 3px var(--cocoa), inset 0 -3px 0 0 var(--gold-lo);
+  box-shadow: 0 0 0 var(--line) var(--outline), inset 0 -3px 0 0 var(--gold-lo);
 }
 
 .share-opt[data-on="true"] .share-opt__box svg {
@@ -471,7 +464,8 @@
   margin-top: var(--s5);
   padding: var(--s3) var(--s4) var(--s4);
   background: var(--mint-200);
-  box-shadow: inset 0 4px 0 0 var(--mint-300);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 3px 0 0 var(--mint-300);
 }
 
 .pay-tally__sum {
@@ -516,22 +510,23 @@
   margin: 0 calc(var(--s2) * -1);
   padding-inline: var(--s2);
   background: var(--gold-hi);
+  border-radius: var(--r-xs);
   box-shadow: inset 0 -3px 0 0 var(--gold);
 }
 
 .pay-tally__row--paying dd {
-  color: var(--gold-deep);
+  color: var(--gold-text);
 }
 
 .pay-tally__op {
   margin-right: var(--s1);
 }
 
-/* The sum line: a pixel rule like the bar under a hand-written total */
+/* The sum line, like the bar under a hand-written total */
 .pay-tally__row--left {
   margin-top: var(--s2);
   padding-top: var(--s3);
-  box-shadow: inset 0 4px 0 0 var(--cocoa);
+  box-shadow: inset 0 3px 0 0 var(--outline);
 }
 
 .pay-tally__row--left dt {
@@ -574,7 +569,7 @@
   display: grid;
   gap: var(--s2);
   padding-bottom: var(--s3);
-  box-shadow: inset 0 -4px 0 0 var(--mint-200);
+  box-shadow: inset 0 -3px 0 0 var(--mint-200);
 }
 
 .pay-item:last-child {
@@ -634,8 +629,10 @@
 }
 
 .pay-item__remove:focus-visible {
-  outline: 3px solid var(--gold-lo);
-  outline-offset: 2px;
+  --ring: 0 0 0 4px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
 .pay-item .field__error:empty {
@@ -656,10 +653,12 @@
   gap: var(--s3);
   margin: var(--s4) 4px 0;
   padding: var(--s2) var(--s4);
-  background: var(--cocoa);
+  background: var(--pine-900);
   color: var(--mint-50);
+  border-radius: var(--r-field);
   box-shadow:
-    0 0 0 3px var(--gold-lo),
+    inset 0 0 0 3px var(--gold),
+    0 0 0 var(--line) var(--outline),
     var(--shadow-floating);
 }
 
@@ -675,7 +674,7 @@
 .pay-dock__label {
   font-size: var(--t-xs);
   font-weight: 700;
-  color: var(--mint-300);
+  color: var(--mint-100);
 }
 
 .pay-dock__value {
@@ -684,7 +683,15 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--gold-hi);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+
+/* Two amounts of any size fit side by side on a phone. */
+@media (max-width: 519px) {
+  .pay-dock__value {
+    font-size: min(var(--t-lg), 4.5vw);
+    letter-spacing: -0.02em;
+  }
 }
 
 @media (min-width: 960px) {
@@ -702,7 +709,7 @@
 
 .confirm__coin {
   margin-top: calc(var(--s7) * -1 - 4px);
-  animation: coin-bounce 900ms steps(3, jump-none) infinite alternate;
+  animation: coin-bounce 900ms var(--sway) infinite alternate;
 }
 
 @keyframes coin-bounce {
@@ -714,9 +721,15 @@
 .confirm__title {
   margin-top: var(--s3);
   font-size: var(--t-2xl);
-  font-weight: 700;
+  font-weight: 800;
   color: var(--gold-hi);
-  letter-spacing: -0.02em;
+}
+
+/* Amounts keep the text font, even inside a heading. */
+.confirm__title .num {
+  font-family: var(--font-text);
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .confirm__body {
@@ -814,10 +827,12 @@
   justify-self: center;
 }
 
+/* The reward drops toward Pochi and fades just above his sprout, so it never looks like a
+   second badge next to the coin on his hat. */
 .done__coin {
   position: absolute;
-  left: 92px;
-  top: -24px;
+  left: 102px;
+  top: -38px;
   z-index: 2;
   animation: coin-drop 900ms both;
 }
@@ -828,22 +843,21 @@
     transform: translateY(-120px);
     animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
   }
-  45% {
+  20% {
     opacity: 1;
+  }
+  45% {
     transform: translateY(0);
     animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1);
   }
   65% {
-    transform: translateY(-28px);
-    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
-  }
-  85% {
     opacity: 1;
-    transform: translateY(14px) scale(0.8);
+    transform: translateY(-22px);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
   }
   100% {
     opacity: 0;
-    transform: translateY(24px) scale(0.5);
+    transform: translateY(0) scale(0.7);
   }
 }
 
@@ -851,18 +865,18 @@
   position: absolute;
   z-index: 2;
   opacity: 0;
-  animation: spark 700ms steps(4, jump-none) 650ms both;
+  animation: spark 700ms ease-out 560ms both;
 }
 
 .done__spark--a {
-  left: 150px;
-  top: 4px;
+  left: 156px;
+  top: -16px;
 }
 
 .done__spark--b {
-  left: 70px;
-  top: 30px;
-  animation-delay: 780ms;
+  left: 78px;
+  top: 0;
+  animation-delay: 690ms;
 }
 
 @keyframes spark {
@@ -882,12 +896,12 @@
 
 .done__title {
   font-size: var(--t-3xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 800;
 }
 
 .done__title:focus {
   outline: none;
+  box-shadow: none;
 }
 
 .done__line {
@@ -904,7 +918,8 @@
   margin-top: var(--s5);
   padding: var(--s3) var(--s4);
   background: var(--mint-200);
-  box-shadow: inset 0 4px 0 0 var(--mint-300);
+  border-radius: var(--r-field);
+  box-shadow: inset 0 3px 0 0 var(--mint-300);
 }
 
 .done__request {
@@ -951,14 +966,14 @@
 
 .detail-head__due {
   font-weight: 700;
-  color: var(--mint-200);
+  color: var(--mint-50);
   font-size: var(--t-sm);
 }
 
 .detail-head__due .due-late {
   display: inline;
   margin-left: var(--s2);
-  color: var(--berry-hi);
+  color: var(--berry-pale);
 }
 
 .detail-head__due .due-soon {
@@ -980,6 +995,7 @@
 .detail-main,
 .detail-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s5);
   min-width: 0;
 }
@@ -1024,17 +1040,25 @@
   color: var(--cocoa-2);
   padding-top: 0;
   padding-bottom: var(--s2);
-  box-shadow: inset 0 -4px 0 0 var(--cocoa);
+  box-shadow: inset 0 -3px 0 0 var(--outline);
 }
 
 .ptable tbody tr + tr {
-  background-image: linear-gradient(90deg, var(--mint-300) 50%, transparent 50%);
-  background-size: 8px 2px;
-  background-repeat: repeat-x;
+  background-image: linear-gradient(var(--mint-200), var(--mint-200));
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
 }
 
 .ptable tbody tr[data-me="true"] {
   background-color: var(--gold-hi);
+}
+
+.ptable tbody tr[data-me="true"] > :first-child {
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+
+.ptable tbody tr[data-me="true"] > :last-child {
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 
 .ptable tbody th {
@@ -1083,6 +1107,28 @@
 
 .mine-panel .stats {
   margin-top: 0;
+}
+
+/* The side column is too narrow for three amounts across, so they stack as rows there. */
+.mine-panel .stats dd {
+  white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .mine-panel .stats {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .mine-panel .stats > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--s3);
+  }
+  .mine-panel .stats dt {
+    font-size: var(--t-sm);
+  }
 }
 
 .mine-panel__cta {
@@ -1173,7 +1219,8 @@
   }
   .share-opt__body,
   .share-opt__box svg,
-  .pay-item__remove {
+  .pay-item__remove,
+  .share-wrap .share-details {
     transition: none;
   }
   .pay-tally__tick {
@@ -1256,10 +1303,13 @@
 .share-wrap .share-details {
   position: absolute;
   bottom: var(--s4);
-  left: var(--s4);
-  padding: var(--s2) var(--s1);
+  left: calc(var(--s4) + var(--px));
+  padding: var(--s1) 0;
   color: var(--teal-lo);
+  transition: transform 240ms var(--spring);
 }
+/* Moves over with its card when the card is selected. */
+.share-wrap .share-opt[data-on="true"] + .share-details { transform: translateX(8px); }
 .modal.share-preview { max-width: min(1000px, calc(100vw - var(--s6))); }
 .share-wrap .share-details:hover { color: var(--cocoa); background-size: 100% var(--px); }
 .share-preview .dialog-box { max-height: 88dvh; overflow: auto; }
