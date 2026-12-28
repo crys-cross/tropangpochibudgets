@@ -43,7 +43,7 @@ export type MySummary = { owedMinor: string; openCount: number; overdueCount: nu
 
 export type Direction = "all" | "requested" | "to-pay";
 export type BalanceLine = {
-  kind: "incoming" | "outgoing" | "self" | "everyone";
+  kind: "incoming" | "outgoing" | "self" | "everyone" | "payers";
   id: string;
   name: string;
   amount: string;
@@ -58,7 +58,7 @@ export type RequestList = {
   businessDate: string;
   timezone: string;
   nextCursor: string | null;
-  /** True when a date range or person filter narrowed this list (and its counts). */
+  /** True when a date range, person or direction filter narrowed this list (and its counts). */
   filtered: boolean;
 };
 

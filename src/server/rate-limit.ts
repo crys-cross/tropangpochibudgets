@@ -1,4 +1,5 @@
 import "server-only";
+import { getContext } from "@netlify/functions";
 import { query } from "./db";
 import { ApiError } from "./http";
 import { getConfig } from "./config";
@@ -32,8 +33,20 @@ export async function resetRateLimit(...keys: string[]) {
   await query(`DELETE FROM rate_limit_buckets WHERE bucket_key = ANY($1::text[])`, [keys]);
 }
 
-/** Client address for rate limiting. Only trusts X-Forwarded-For behind a configured proxy. */
+/** The visitor's address as Netlify saw it, or null when not running on Netlify. */
+function netlifyIp(): string | null {
+  try {
+    return getContext().ip || null;
+  } catch {
+    return null; // getContext() throws outside a Netlify request
+  }
+}
+
+/** Client address for rate limiting. Netlify's own value comes first because visitors can't set
+ *  it with a header. Elsewhere, X-Forwarded-For is only trusted behind a configured proxy. */
 export function clientIp(req: Request): string {
+  const ip = netlifyIp();
+  if (ip) return ip;
   if (getConfig().trustProxy) {
     const xff = req.headers.get("x-forwarded-for");
     const first = xff?.split(",")[0]?.trim();

@@ -1,4 +1,5 @@
 // Runs the real services against the separate PostgreSQL test database (TEST_DATABASE_URL).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,8 @@ import { ApiError } from "@/server/http";
 import { cancelRequest, createRequest, editRequest, getRequestDetail, listPayable, listRequests } from "@/server/services/requests";
 import { recordPayment, recordPaymentBatch } from "@/server/services/payments";
 import { createSession, findLiveSession, revokeAllSessions } from "@/server/auth/sessions-db";
+import { clientIp } from "@/server/rate-limit";
+import { login } from "@/server/services/auth";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { createRequestSchema, type CreateRequestInput } from "@/server/validation";
 
@@ -122,6 +125,26 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       expect((await listRequests(B, "active", null, 1, pay)).balances).toEqual(page.balances.slice(1));
       await cancelRequest(B, id);
       expect((await listRequests(B, "cancelled", null, 1, pay)).balances).toEqual([page.balances[1]]);
+    });
+
+    it("groups Everyone by requester or payer without changing the cards or total", async () => {
+      const { id } = await createRequest(B, input({ participantIds: [A, C] }), randomUUID());
+      await recordPayment(A, (await allocationOf(id, A)).id, "1000", randomUUID());
+      await createRequest(C, input({ participantIds: [A] }), randomUUID());
+      const f = { from: null, to: null, userId: null };
+      const requested = await listRequests(A, "active", null, 1, { ...f, direction: "requested" });
+      const pay = await listRequests(A, "active", null, 1, { ...f, direction: "to-pay" });
+      expect(requested).toMatchObject({ filtered: true, counts: { active: 2 } });
+      expect(pay).toMatchObject({ filtered: true, counts: { active: 2 } });
+      expect(requested.balances).toMatchObject([
+        { kind: "everyone", id: B, amount: "9000" },
+        { kind: "everyone", id: C, amount: "10000" },
+      ]);
+      expect(pay.balances).toMatchObject([
+        { kind: "payers", id: A, amount: "14000" },
+        { kind: "payers", id: C, amount: "5000" },
+      ]);
+      await expectApiError(listRequests(A, "active", requested.nextCursor, 1, { ...f, direction: "to-pay" }), 400, "INVALID_CURSOR");
     });
 
     it("distinguishes overdue and settled shares and groups date-only totals by recipient", async () => {
@@ -744,6 +767,40 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
           randomUUID(),
         ]),
       ).rejects.toThrow(/payments_owner_fk/);
+    });
+  });
+
+  describe("login limits on Netlify", () => {
+    // Netlify's runtime keeps each request's context in this store; getContext() reads it.
+    const store = (globalThis as Record<symbol, unknown>)[
+      Symbol.for("@netlify/functions/request-context-store")
+    ] as AsyncLocalStorage<{ context: { ip: string } }>;
+
+    /** A failed login from an address, optionally with a forged header. */
+    const attempt = (ip: string, name: string, forged = "9.9.9.9") => {
+      const req = new Request("http://localhost:3000/api/auth/login", {
+        headers: { "x-forwarded-for": forged, "x-nf-client-connection-ip": forged },
+      });
+      return store.run({ context: { ip } }, () => login(clientIp(req), name, "wrong password"));
+    };
+
+    it("one visitor using up the limit doesn't block others, and forged headers don't help", async () => {
+      for (let i = 0; i < 60; i++) {
+        await expectApiError(attempt("203.0.113.1", `nobody-${i}`, `10.0.0.${i}`), 401, "INVALID_CREDENTIALS");
+      }
+      await expectApiError(attempt("203.0.113.1", "nobody-60", "10.0.0.60"), 429, "RATE_LIMITED");
+      await expectApiError(attempt("198.51.100.2", "someone"), 401, "INVALID_CREDENTIALS");
+    });
+
+    it("eight wrong passwords from one visitor don't block that member elsewhere", async () => {
+      for (let i = 0; i < 8; i++) await expectApiError(attempt("203.0.113.1", "mika"), 401, "INVALID_CREDENTIALS");
+      await expectApiError(attempt("203.0.113.1", "mika"), 429, "RATE_LIMITED");
+      await expectApiError(attempt("198.51.100.2", "mika"), 401, "INVALID_CREDENTIALS");
+    });
+
+    it("shares one bucket when no trusted address is available", () => {
+      const req = new Request("http://localhost:3000", { headers: { "x-forwarded-for": "9.9.9.9" } });
+      expect(clientIp(req)).toBe("direct");
     });
   });
 

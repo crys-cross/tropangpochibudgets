@@ -126,12 +126,13 @@ export type RequestFilter = { direction?: Direction; from: string | null; to: st
 export const NO_FILTER: RequestFilter = { from: null, to: null, userId: null };
 
 function isFiltered(f: RequestFilter) {
-  return f.from !== null || f.to !== null || f.userId !== null;
+  return f.from !== null || f.to !== null || f.userId !== null || (f.direction ?? "all") !== "all";
 }
 
 /** SQL conditions on `s` for a filter; pushes its values onto params. Dates compare the
  *  request's calendar due date. The person filter matches
- *  requests in their name and/or their own shares. */
+ *  requests in their name and/or their own shares. Without a person, every request has both a
+ *  requester and payers, so direction only changes how the balances are grouped. */
 function filterSql(f: RequestFilter, params: unknown[]): string {
   const parts: string[] = [];
   if (f.from) {
@@ -190,10 +191,11 @@ export async function listRequests(
       const dates = filterSql({ ...filter, userId: null }, values);
       balances = (await c.query<BalanceLine>(
         `${STATUS_CTE}, lines AS (
-           SELECT CASE WHEN $3::uuid IS NULL THEN 'everyone'
+           SELECT CASE WHEN $3::uuid IS NULL AND $4 = 'to-pay' THEN 'payers'
+                       WHEN $3 IS NULL THEN 'everyone'
                        WHEN s.requester_id = $3 AND ab.user_id = $3 THEN 'self'
                        WHEN s.requester_id = $3 THEN 'incoming' ELSE 'outgoing' END AS kind,
-                  CASE WHEN s.requester_id = $3 THEN ab.user_id ELSE s.requester_id END AS person,
+                  CASE WHEN s.requester_id = $3 OR ($3 IS NULL AND $4 = 'to-pay') THEN ab.user_id ELSE s.requester_id END AS person,
                   CASE WHEN s.status = 'paid' THEN ab.paid_minor ELSE ab.remaining_minor END AS amount
            FROM s JOIN allocation_balances ab ON ab.request_id = s.request_id
            WHERE s.status = $2 ${dates}

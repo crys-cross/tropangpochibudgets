@@ -163,7 +163,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           : null;
   const matches = TABS.reduce((n, t) => n + list.counts[t], 0);
   const summary =
-    activeFilters > 0 ? [userName ? `${userName} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^due/, "Due") : null;
+    activeFilters > 0 ? [userName || filter.direction !== "all" ? `${userName ?? "Everyone"} · ${filter.direction.replace("-", " ").toUpperCase()}` : null, range].filter(Boolean).join(", ").replace(/^due/, "Due") : null;
 
   return (
     <div className="dash">
@@ -376,16 +376,18 @@ function Balances({ lines, tab }: { lines: BalanceLine[]; tab: Tab }) {
   const fmt = useMoney();
   const sum = (rows: BalanceLine[]) => fmt(rows.reduce((total, r) => total + BigInt(r.amount), 0n));
   const title = tab === "paid" ? "Total paid" : tab === "cancelled" ? "Cancelled balance · no longer owed" : "Total outstanding";
+  const owedBy = tab === "paid" ? "Paid by" : tab === "cancelled" ? "Previously owed by" : "Owed by";
   const labels = {
     outgoing: tab === "paid" ? "Paid to" : tab === "cancelled" ? "Previously owed to" : "To pay",
-    incoming: tab === "paid" ? "Paid by" : tab === "cancelled" ? "Previously owed by" : "Owed by",
+    incoming: owedBy,
     self: "Own share",
     everyone: "By requester",
+    payers: owedBy,
   };
   return (
     <section className="balances" aria-label="Filtered totals">
       <strong>{title}<span className="num">{sum(lines)}</span></strong>
-      {(["outgoing", "incoming", "self", "everyone"] as const).map((kind) => {
+      {(["outgoing", "incoming", "self", "everyone", "payers"] as const).map((kind) => {
         const rows = lines.filter((r) => r.kind === kind);
         if (!rows.length) return null;
         return (

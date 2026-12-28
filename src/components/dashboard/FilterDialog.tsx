@@ -8,7 +8,7 @@ export type BoardFilter = { direction: Direction; from: string; to: string; user
 export const EMPTY_FILTER: BoardFilter = { direction: "all", from: "", to: "", userId: "" };
 
 export function filterCount(f: BoardFilter) {
-  return (f.from || f.to ? 1 : 0) + (f.userId ? 1 : 0);
+  return (f.from || f.to ? 1 : 0) + (f.userId || f.direction !== "all" ? 1 : 0);
 }
 
 export function filterQuery(f: BoardFilter) {
@@ -16,7 +16,7 @@ export function filterQuery(f: BoardFilter) {
   if (f.from) q.set("from", f.from);
   if (f.to) q.set("to", f.to);
   if (f.userId) q.set("user", f.userId);
-  if (f.userId && f.direction !== "all") q.set("direction", f.direction);
+  if (f.direction !== "all") q.set("direction", f.direction);
   const s = q.toString();
   return s ? `&${s}` : "";
 }
@@ -128,7 +128,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
             disabled={!users}
             onChange={(e) => {
               const userId = e.currentTarget.value;
-              setDraft(d => ({ ...d, userId, direction: userId ? d.direction : "all" }));
+              setDraft((d) => ({ ...d, userId }));
             }}
           >
             <option value="">Everyone</option>
@@ -138,19 +138,22 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
               </option>
             ))}
           </select>
-          {(usersError || !draft.userId) && <span className="filter__hint">
-            {usersError ? "Couldn't load the member list. Close and try again." : "Everyone includes both directions. Results are grouped by status tab."}
-          </span>}
+          {usersError && <span className="filter__hint">Couldn&apos;t load the member list. Close and try again.</span>}
         </label>
 
         <label className="field filter__group">
           <span className="field__label">Direction</span>
-          <select className="input select" value={draft.direction} disabled={!draft.userId}
+          <select className="input select" value={draft.direction}
             onChange={(e) => setDraft({ ...draft, direction: e.target.value as Direction })}>
             <option value="all">ALL</option>
             <option value="requested">REQUESTED</option>
             <option value="to-pay">TO PAY</option>
           </select>
+          {!draft.userId && draft.direction !== "all" && <span className="filter__hint">
+            {draft.direction === "requested"
+              ? "Shows everyone's requests, with totals by requester."
+              : "Shows everyone's requests, with totals by who pays."}
+          </span>}
         </label>
 
         <div className="filter__actions">

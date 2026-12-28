@@ -36,8 +36,8 @@ function parseFilter(q: URLSearchParams): RequestFilter {
   if (from && to && from > to) throw new ApiError(400, "INVALID_FILTER", "The start date must be on or before the end date.");
   if (userId !== null && !isUuid(userId)) throw new ApiError(400, "INVALID_FILTER", "That person isn't in the group.");
   const direction = q.get("direction") ?? "all";
-  if (direction !== "all" && (direction !== "requested" && direction !== "to-pay" || !userId)) {
-    throw new ApiError(400, "INVALID_FILTER", "Choose a person and a valid direction.");
+  if (direction !== "all" && direction !== "requested" && direction !== "to-pay") {
+    throw new ApiError(400, "INVALID_FILTER", "Choose a valid direction.");
   }
   return { from, to, direction, userId: userId?.toLowerCase() ?? null };
 }

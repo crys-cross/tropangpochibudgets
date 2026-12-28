@@ -62,7 +62,7 @@ to skip the first-login password change while you're testing.
 | `npm run user:provision -- --login <name> --name "<Display>"` | Create an account. Password via hidden prompt or piped stdin, never argv. |
 | `npm run user:reset-password -- --login <name>` | New temporary password, forced change, every session revoked |
 | `npm run user:deactivate -- --login <name> [--reactivate]` | Block access and revoke sessions. Payment history is kept. |
-| `node screenshot.mjs <url> [label]` | Screenshot to `temporary screenshots/` using the system Chrome |
+| `node screenshot.mjs <url> [label]` | Capture phone, tablet and desktop widths to `temporary screenshots/` using the system Chrome |
 
 ## Configuration
 
@@ -74,6 +74,7 @@ Copy `.env.example`. Production needs:
   the architecture doc and **are not confirmed yet**. Changing the timezone later changes which
   requests count as overdue.
 - `TRUST_PROXY=true`: set only behind a proxy that overwrites `X-Forwarded-For`.
+  Not needed on Netlify, where login limits use the visitor address Netlify provides.
 - Optional: `ARGON2_MEMORY_KIB` and `ARGON2_TIME_COST`, to raise the hashing cost above the
   19 MiB / 2-iteration baseline once you've benchmarked your server.
 - `ENABLE_DELEGATED_REQUESTS` (default `false`): set to `true` to let members create requests
