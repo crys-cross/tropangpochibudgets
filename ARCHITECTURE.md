@@ -12,24 +12,27 @@ Exact columns live in `migrations/`, response types in `src/shared/dto.ts`, inpu
 
 ## 1. Product rules
 
-One private group splits bills and records who has paid. **The app records payments; it never moves or verifies money.**
+Private groups of friends split bills and records who has paid. **The app records payments; it never moves or verifies money.**
 
 | Term | Meaning |
 | --- | --- |
+| Group | People who share bills. Every request belongs to exactly one group (§5.10). |
 | Request | A bill with a name, description, due date, total and shares |
 | Creator | Who entered the request. Only they can edit or cancel it. |
 | Requester | Who gets paid. The creator, unless they entered it for someone else (delegation). |
 | Share (allocation) | What one participant owes on a request |
-| Payment | An immutable record that a participant paid some of their own share |
+| Payment | An immutable record that some of a participant's share was paid |
+| Recorder | Who entered a payment: the share's owner, or another member paying for them |
 
 - The owner creates every account. There is no public signup.
-- Every member can see every request, share and payment. Separate private groups would need membership checks on every query.
+- Members see only their own groups. Services check membership on every read and write; anyone else gets "not found".
+- A member can record a payment on another member's share. The app doesn't track a debt between the two.
 - Creators and requesters owe nothing unless they are also given a share.
 - Payments count immediately, with no approval. Partial payments are allowed; overpayments are not.
 - A request is Paid only when every share is settled.
 - Past due dates are allowed; those requests start as Overdue. Overdue requests can still be paid.
 
-**Not included:** payment processing, receipts, approvals, notifications, recurring bills, refunds, payment corrections, request deletion, self-service password recovery, multiple groups or currencies.
+**Not included:** payment processing, receipts, approvals, notifications, recurring bills, refunds, payment corrections, request deletion, self-service password recovery, removing a member from a group, multiple currencies.
 
 **Not yet confirmed by the owner:** PHP and `Asia/Manila` as defaults, and whether having no way to correct a payment is acceptable. Any correction feature should append a reversal, never edit a payment.
 
@@ -66,7 +69,12 @@ All pages except login need a session. Accounts with a temporary password can on
 | `/` | Greeting, what you owe, and four tabs. `?tab=` holds the tab; invalid values mean Active. |
 | `/request-pay` | Even or custom split with a live preview. A failed submit keeps the form. |
 | `/requests/:id` | Shares, payment history, and Edit/Cancel for the creator while open |
-| `/post-pay` | Pay one or more of your own open shares in one all-or-nothing batch |
+| `/post-pay` | Pay one or more open shares, yours or one other member's, in one all-or-nothing batch |
+| `/groups` | Groups you created, groups you were invited to, then past groups. Make, invite, leave, disable. |
+
+The current group is in the page address (`?group=`), so two browser tabs never mix groups. A cookie remembers the last group for the bare `/` only; it is checked against membership and never decides where a write goes. A request's own link always uses that request's group.
+
+Tapping Pochi on the dashboard offers a one-minute silent tour: `public/pochi/tour-portrait.mp4` or `tour-landscape.mp4`, chosen by screen shape. `npm run tour:render` films both again from the real screens with demo data; run it when those screens change. Scenes and captions are in `src/shared/tour.json`.
 
 ### 3.1 Tabs
 
@@ -92,6 +100,8 @@ Totals cover every page of the selected tab. They add shares rather than bill to
 
 - Each selected share starts at its full remaining amount. Shows **Total you owe**, **Paying now** and **Left after**.
 - The total covers all open shares, even though the list shows only the 50 most urgent.
+- **Pay as other** switches the page to another member's open shares after a confirmation. The final review names the person, bills, amount and group. Deactivated members who still owe can be paid for.
+- The browser sends the balance the person reviewed.
 - If a balance changed, nothing is recorded: the page refreshes, explains, and asks for another review.
 
 ## 4. Accounts and login
@@ -128,13 +138,16 @@ A fast hash is fine for random tokens, never for passwords.
 
 | Action | Who |
 | --- | --- |
-| View requests, shares, history and member names | Any active member |
-| Create a request | Any active member; for someone else only when `ENABLE_DELEGATED_REQUESTS=true` |
+| View requests, shares, history and member names | Current members of the group; past members up to when they left |
+| Create a request | Any current member of an active group; for someone else only when `ENABLE_DELEGATED_REQUESTS=true` |
 | Edit or cancel a request | Its creator, while Active or Overdue |
-| Record a payment | The share's owner |
+| Record a payment | The share's owner, or any other current member of the group |
+| Make a group | Any active member |
+| Invite or disable | The group's creator |
+| Leave | Invited members (§5.10) |
 | Manage accounts | The owner, through scripts |
 
-Every write needs an exact `Origin` match and an `X-CSRF-Token` tied to the session. Login uses a separate short-lived token. User IDs for the creator and payer always come from the session, never the request body.
+Every write needs an exact `Origin` match and an `X-CSRF-Token` tied to the session. Login uses a separate short-lived token. The creator and the recorder always come from the session, never the request body. The payer always comes from the share.
 
 ## 5. Data
 
@@ -147,7 +160,9 @@ Every write needs an exact `Origin` match and an `X-CSRF-Token` tied to the sess
 | `rate_limit_buckets` | Limits shared by every app instance |
 | `pay_requests` | The original bill. Unique `(created_by, creation_key)`. Empty `requester_id` means the creator. |
 | `request_allocations` | Shares. One per member per request version. |
-| `payments` | Payments. Unique `(payer_user_id, idempotency_key)`. |
+| `payments` | Payments. Unique `(payer_user_id, idempotency_key)`. Empty `recorded_by` (old rows) means the payer. |
+| `bill_groups` | Name, creator, and when it was disabled |
+| `group_members` | One row per member per group, with joined and left times |
 | `request_cancellations` | At most one per request (§5.8) |
 | `request_revisions` | One full snapshot per edit (§5.9) |
 
@@ -159,7 +174,8 @@ The service enforces every rule, and the database repeats the important ones in 
 
 - Triggers reject any `UPDATE` or `DELETE` on financial tables.
 - Checks at commit: shares add up to the total, and payments never exceed a share.
-- A foreign key on `(allocation_id, payer_user_id)` makes paying someone else's share impossible.
+- A foreign key on `(allocation_id, payer_user_id)` means a payment always belongs to the share's owner, whoever records it.
+- A trigger rejects payments recorded by anyone who isn't a current member of an active group.
 - Triggers block payments on cancelled requests or replaced shares, and invalid cancellations or edits.
 
 ### 5.7 Views
@@ -183,6 +199,16 @@ Adds one row and changes nothing else; earlier payments stay in the history. Pai
 - The ID, link, creator and posting date never change.
 - A financial edit creates a new set of shares. A text edit keeps the current ones.
 - The client sends the `revision` and `paidMinor` it started from. If either changed, the edit fails with `STALE_REQUEST` instead of overwriting.
+
+### 5.10 Groups
+
+- **Invite:** the creator types the person's exact login name and they join immediately. The app never lists or suggests login names, and invites have their own rate limit.
+- **Leave:** only when the member has no unpaid share on an open request, and no open request that they posted or are paid by. The creator can't leave.
+- **Disable:** only when every request is Paid or Cancelled. It is permanent.
+- **Past groups stay readable.** Disabled groups are read-only for their members. Someone who left sees requests posted before they left, including later payments on them. Being invited back restores full access.
+- Request posting time and leaving time are both set after the group row is locked, so they can't be out of order.
+- Everything from before 0.3.0 is in **Tropang Pochi**, created by login `kuyang`.
+- New accounts start with no group.
 
 ## 6. Money
 
@@ -228,15 +254,18 @@ Same-origin JSON. Writes need the CSRF token (§4.4). **Key** means an `Idempote
 | `GET /api/auth/csrf` | Pre-login CSRF token | |
 | `POST /api/auth/login`, `/logout`, `/change-password` | Session management | |
 | `GET /api/me` | Current member and display settings | |
-| `GET /api/users` | Active members' IDs and names; `q` searches | |
-| `GET /api/requests` | Dashboard: `tab`, `from`, `to`, `user`, `direction` | |
-| `POST /api/requests` | Create a request | Yes |
+| `GET /api/groups` | Your groups and what you owe in each | |
+| `POST /api/groups` | Make a group: `{ name }` | Yes |
+| `POST /api/groups/:id/invite`, `/leave`, `/disable` | Group actions; invite takes `{ loginName }` | |
+| `GET /api/users` | Names in a `group`; `q` searches | |
+| `GET /api/requests` | Dashboard: `group`, `tab`, `from`, `to`, `user`, `direction` | |
+| `POST /api/requests?group=` | Create a request | Yes |
 | `GET /api/requests/:id` | Details and history (`historyCursor`) | |
 | `PATCH /api/requests/:id` | Edit: `{ revision, paidMinor, changes }` | |
 | `POST /api/requests/:id/cancel` | Cancel | |
-| `GET /api/payable-requests` | Your open shares and total owed | |
-| `POST /api/payments/batch` | Pay 1–50 of your shares; used by Post Pay | Yes |
-| `POST /api/allocations/:id/payments` | Pay one share; kept for compatibility | Yes |
+| `GET /api/payable-requests` | Open shares and total owed in a `group`, for you or an `owner` | |
+| `POST /api/payments/batch` | Pay 1–50 shares of one person in one group; used by Post Pay | Yes |
+| `POST /api/allocations/:id/payments` | Pay one of your own shares; kept for compatibility | Yes |
 
 ```jsonc
 // POST /api/requests. Omit requesterId when the creator gets paid.
@@ -246,7 +275,8 @@ Same-origin JSON. Writes need the CSRF token (§4.4). **Key** means an `Idempote
 //   "splitMode": "custom", "allocations": [{ "userId": "<uuid>", "amountMinor": "10000" }]
 
 // POST /api/payments/batch
-{ "items": [{ "allocationId": "<uuid>", "amountMinor": "2500" }] }
+{ "ownerId": "<uuid>",
+  "items": [{ "allocationId": "<uuid>", "amountMinor": "2500", "expectedRemainingMinor": "3334" }] }
 ```
 
 **Paging:** lists return `nextCursor` (default 20 items, 50 for members, maximum 100). A cursor works only with the tab and filter it came from. Cards, counts and totals in one response come from one database snapshot.
@@ -272,20 +302,21 @@ Two problems to prevent: a retry recording something twice, and two people chang
 
 - Same key, same input: return the original result (`200` instead of `201`).
 - Same key, different input: `409 IDEMPOTENCY_KEY_REUSED`. A SHA-256 of the input detects this.
-- After a network error or 5xx, retry with the **same** key. For Post Pay, any change to the selection or amounts makes a new one.
+- After a network error or 5xx, retry with the **same** key and input. Post Pay locks the form until that retry gets an answer. For Post Pay, any change to the selection or amounts makes a new one.
 
-**Row locks** solve the second. Payments, edits and cancellations all lock the `pay_requests` row first, so they take turns.
+**Row locks** solve the second. Every write locks in the same order: the group, then requests, then shares, then users, each in ID order. Creating, editing, paying, cancelling, inviting, leaving and disabling in one group therefore take turns, and nobody can be billed while they are leaving.
 
 ### 9.1 Creating a request
 
-In one transaction: return the original if the key was used → check delegation → lock members in ID order and check they are active → insert the request and shares.
+In one transaction: lock the group and check membership → return the original if the key was used → check delegation → lock members in ID order and check they are active and in the group → insert the request and shares.
 
 ### 9.2 Recording a payment
 
-1. Find the share's request and lock the request row, then the share.
-2. Reject replaced shares (`STALE_SHARE`) and other people's shares.
+1. Find the share's request and group. Lock the group, the request, then the share, and check the recorder's membership.
+2. Reject replaced shares (`STALE_SHARE`) and shares that don't belong to the named owner.
 3. **Check the key before the balance**, so retrying a final payment returns it instead of "already settled".
-4. Reject if cancelled, settled, or more than the remaining amount.
+   The recorder must match too; a key used by someone else is a conflict.
+4. Reject if cancelled, settled, different from the reviewed balance, or more than the remaining amount.
 5. Insert, then read the new balances before committing.
 
 If two identical submissions race, the unique key stops the second. It rolls back, then reads the winner in a **new** transaction, because PostgreSQL won't run more queries in a failed one.
@@ -295,7 +326,7 @@ If two identical submissions race, the unique key stops the second. It rolls bac
 The same steps for every item, in one transaction. One bad item rejects the whole batch.
 
 - Lock all requests in ID order, then all shares in ID order. A consistent order prevents deadlocks between overlapping batches.
-- Each payment's key is derived from the batch key and share ID, and every row stores the whole batch's hash.
+- Each payment's key is derived from the batch key and share ID, and every row stores the whole batch's hash. A batch key reused for entirely different shares is therefore not detected; the app always makes a new key when the selection changes.
 
 ## 10. Security and operations
 

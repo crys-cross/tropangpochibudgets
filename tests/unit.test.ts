@@ -177,18 +177,20 @@ describe("payment batch keys", () => {
   });
 
   it("validates batch payloads: 1–50 unique shares with positive amounts", () => {
-    expect(recordBatchSchema.safeParse({ items: [{ allocationId: x.toUpperCase(), amountMinor: "100" }] })).toMatchObject({
+    expect(recordBatchSchema.safeParse({ ownerId: y.toUpperCase(), items: [{ allocationId: x.toUpperCase(), amountMinor: "100", expectedRemainingMinor: "250" }] })).toMatchObject({
       success: true,
-      data: { items: [{ allocationId: x, amountMinor: "100" }] },
+      data: { ownerId: y, items: [{ allocationId: x, amountMinor: "100", expectedRemainingMinor: "250" }] },
     });
     for (const bad of [
       { items: [] },
-      { items: [{ allocationId: x, amountMinor: "0" }] },
-      { items: [{ allocationId: "nope", amountMinor: "1" }] },
-      { items: [{ allocationId: x, amountMinor: "1" }, { allocationId: x.toUpperCase(), amountMinor: "2" }] },
-      { items: Array.from({ length: 51 }, (_, i) => ({ allocationId: `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, "0")}`, amountMinor: "1" })) },
+      { items: [{ allocationId: x, amountMinor: "0", expectedRemainingMinor: "1" }] },
+      { items: [{ allocationId: "nope", amountMinor: "1", expectedRemainingMinor: "1" }] },
+      { items: [{ allocationId: x, amountMinor: "1", expectedRemainingMinor: "9" }, { allocationId: x.toUpperCase(), amountMinor: "2", expectedRemainingMinor: "9" }] },
+      { items: Array.from({ length: 51 }, (_, i) => ({ allocationId: `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, "0")}`, amountMinor: "1", expectedRemainingMinor: "1" })) },
+      { items: [{ allocationId: x, amountMinor: "1" }] }, // the reviewed balance is required
+      { ownerId: undefined, items: [{ allocationId: x, amountMinor: "1", expectedRemainingMinor: "1" }] },
     ]) {
-      expect(recordBatchSchema.safeParse(bad).success).toBe(false);
+      expect(recordBatchSchema.safeParse({ ownerId: y, ...bad }).success).toBe(false);
     }
   });
 });

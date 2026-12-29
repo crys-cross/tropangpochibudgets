@@ -3,9 +3,19 @@ import "./_env";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
-import { projectRoot } from "./_env";
+import { parseArgs, projectRoot } from "./_env";
 
-export async function migrate(databaseUrl: string, log = console.log) {
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** `localCreatorLogin` names the Tropang Pochi group's creator (migration 006) on a local
+ *  database that has no `kuyang` account. Any other database refuses it. */
+export async function migrate(databaseUrl: string, log = console.log, localCreatorLogin = "") {
+  if (localCreatorLogin) {
+    const url = new URL(databaseUrl);
+    if (!LOCAL_HOSTS.has(url.hostname) || url.searchParams.has("host")) {
+      throw new Error("--local-creator-login only works on a local database.");
+    }
+  }
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
@@ -18,6 +28,7 @@ export async function migrate(databaseUrl: string, log = console.log) {
       const sql = readFileSync(path.join(dir, file), "utf8");
       await client.query("BEGIN");
       try {
+        await client.query(`SELECT set_config('pochi.local_creator_login', $1, true)`, [localCreatorLogin]);
         await client.query(sql);
         await client.query(`INSERT INTO schema_migrations (name) VALUES ($1)`, [file]);
         await client.query("COMMIT");
@@ -38,7 +49,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error("DATABASE_URL is not set. Run `npm run db:start` first for local development.");
     process.exit(1);
   }
-  migrate(url)
+  migrate(url, console.log, parseArgs()["local-creator-login"])
     .then(() => console.log("Migrations up to date."))
     .catch((err) => {
       console.error(err.message);

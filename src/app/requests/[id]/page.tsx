@@ -23,14 +23,15 @@ export default async function RequestDetailPage({ params, searchParams }: Props)
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const directory = detail.canCancel ? await listDirectory("", null, 100) : null;
+  const directory = detail.canCancel ? await listDirectory(session.user.id, detail.group.id, "members", "", null, 100) : null;
   return (
-    <AppShell userName={session.user.displayName} back>
+    <AppShell userName={session.user.displayName} back groupId={detail.group.id}>
       <RequestDetailView
         initial={detail}
         justCreated={created === "1"}
         editor={directory ? {
           me: session.user,
+          group: detail.group,
           initialUsers: directory.users,
           nextCursor: directory.nextCursor,
           allowDelegation: process.env.ENABLE_DELEGATED_REQUESTS === "true",

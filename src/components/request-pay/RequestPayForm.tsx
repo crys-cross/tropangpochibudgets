@@ -7,7 +7,7 @@ import { useMoney, useSettings } from "@/lib/settings";
 import { isCalendarDate } from "@/shared/dates";
 import { minorToDecimal, parseDecimalToMinor } from "@/shared/money";
 import { checkCustomSplit, evenSplit } from "@/shared/split";
-import type { DirectoryUser, Me, RequestDetail } from "@/shared/dto";
+import type { DirectoryUser, Group, Me, RequestDetail } from "@/shared/dto";
 import { PochiAvatar, type Reaction } from "../Pochi";
 import { BangIcon, CheckIcon, SparkleIcon } from "../icons";
 import { useTransitionNav } from "../transition/TransitionProvider";
@@ -16,6 +16,7 @@ type Mode = "even" | "custom";
 type Errors = Partial<Record<"payName" | "description" | "dueDate" | "total" | "people" | "split", string>>;
 
 export type RequestFormProps = {
+  group: Group;
   allowDelegation: boolean;
   me: Me;
   initialUsers: DirectoryUser[];
@@ -23,7 +24,7 @@ export type RequestFormProps = {
 };
 type Edit = { request: RequestDetail; finish: (updated?: RequestDetail) => void };
 
-export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation, edit }: RequestFormProps & { edit?: Edit }) {
+export function RequestPayForm({ group, me, initialUsers, nextCursor, allowDelegation, edit }: RequestFormProps & { edit?: Edit }) {
   const original = edit?.request;
   const locked = !!original && original.paidMinor !== "0";
   const { currencyExponent, timezone } = useSettings();
@@ -125,7 +126,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation, 
 
   async function loadMoreUsers() {
     if (!cursor) return;
-    const res = await api<{ users: DirectoryUser[]; nextCursor: string | null }>(`/api/users?cursor=${encodeURIComponent(cursor)}`);
+    const res = await api<{ users: DirectoryUser[]; nextCursor: string | null }>(`/api/users?group=${group.id}&cursor=${encodeURIComponent(cursor)}`);
     if (res.ok) {
       setUsers((u) => [...u, ...res.data.users.filter(next => !u.some(old => old.id === next.id))]);
       setCursor(res.data.nextCursor);
@@ -172,7 +173,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation, 
             changes: locked || textOnly ? { payName: base.payName, description: base.description } : body,
           },
         })
-      : await api<{ request: RequestDetail }>("/api/requests", { method: "POST", body, idempotencyKey: key });
+      : await api<{ request: RequestDetail }>(`/api/requests?group=${group.id}`, { method: "POST", body, idempotencyKey: key });
     if (res.ok) {
       setPochi((p) => ({ r: "cheer", beat: p.beat + 1 }));
       if (edit) return edit.finish(res.data.request);
@@ -209,7 +210,7 @@ export function RequestPayForm({ me, initialUsers, nextCursor, allowDelegation, 
           <p className="page-intro">{locked
             ? "A payment has been recorded. Only the pay name and description can change."
             : edit ? "Review the shares before saving. The original posting date stays the same."
-            : "Split a bill with the group. Everyone can see the request and who has paid their share."}</p>
+            : `Split a bill in ${group.name}. Everyone in the group can see the request and who has paid their share.`}</p>
         </div>
       </header>
 

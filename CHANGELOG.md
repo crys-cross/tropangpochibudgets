@@ -2,6 +2,19 @@
 
 Newest first. Each entry is headed `## X.Y.Z (YYYY-MM-DD): Title`
 
+## 0.3.0 (2026-12-29): Groups, paying for others, and Pochi's tour
+
+**Needs migration `006_groups.sql` before the new app goes live.** The old app can't post or pay on the updated database.
+
+- **Groups:** every request belongs to a group, and only its members can see it. Anyone can make a group. Its creator invites people by exact login name, and they join right away. The gold plate on the dashboard names the current group and opens the Groups page, which shows what you owe in each.
+- Members can leave once their shares are paid and the requests they posted are paid or cancelled. Creators can disable a group once every request is paid or cancelled. Past groups stay viewable.
+- Everything from before this version is in **Tropang Pochi**, created by `kuyang`. New accounts start with no group.
+- **Pay for others:** record a payment on another member's share from Post Pay, a request's details, or a card. The history shows both names, such as "Mika for Bea recorded ₱312.50".
+- **Pochi's tour:** tap Pochi's picture for a silent one-minute video, with phone and desktop versions and the steps as text.
+- **Show password** on the login screen.
+- Post Pay records nothing if a balance changed after you reviewed it.
+- Fixed: if the connection dropped while a payment was saving, trying again could record part of it twice.
+
 ## 0.2.0 (2026-12-28): 3D Pochi, same layouts
 
 A new look on every page. Wording, money, dates, login, API and database are unchanged, and nothing needs migrating.

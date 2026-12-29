@@ -531,6 +531,10 @@
   outline-offset: 9px;
 }
 
+.login__show {
+  margin-top: var(--s3);
+}
+
 .login__submit {
   margin-top: var(--s5);
 }
@@ -564,8 +568,47 @@
     0 0 0 8px var(--outline),
     0 9px 0 5px var(--gold-deep),
     0 9px 0 8px var(--outline),
+    var(--ring),
     var(--shadow-raised);
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: transform 260ms var(--spring);
+}
+
+.hero__portrait:hover {
+  transform: translateY(-3px);
+}
+
+.hero__portrait:active {
+  transform: translateY(5px);
+}
+
+.hero__portrait:focus-visible {
+  --ring: 0 2px 0 14px var(--gold);
+  outline: 2px solid var(--outline);
+  outline-offset: 14px;
+}
+
+/* A small play button on the portrait, so people know it can be tapped. */
+.hero__play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: inset 0 2px 0 0 var(--gold-hi), 0 0 0 var(--line-sm) var(--outline);
+}
+
+.hero__play::after {
+  content: "";
+  position: absolute;
+  inset: 9px 8px 9px 12px;
+  background: var(--cocoa);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
 .hero__portrait .pochi__frames {
@@ -593,9 +636,16 @@
 
 .hero__nameplate {
   position: absolute;
-  top: -22px;
-  right: var(--s5);
-  padding: 2px var(--s4);
+  top: -26px;
+  right: var(--s2);
+  display: flex;
+  gap: var(--s1);
+  align-items: center;
+  max-width: calc(100% - 156px); /* clear of the portrait on phones */
+  min-height: 40px;
+  padding: 2px var(--s3);
+  text-decoration: none;
+  white-space: nowrap;
   background: var(--gold);
   color: var(--cocoa);
   font-family: var(--font-display);
@@ -604,7 +654,41 @@
   border-radius: var(--r-sm);
   box-shadow:
     inset 0 2px 0 0 var(--gold-hi),
-    0 0 0 var(--line) var(--outline);
+    0 0 0 var(--line) var(--outline),
+    var(--ring);
+  transition: transform 220ms var(--spring);
+}
+
+.hero__nameplate:hover {
+  transform: translateY(-2px);
+}
+
+.hero__nameplate:active {
+  transform: translateY(2px);
+}
+
+.hero__nameplate:focus-visible {
+  --ring: var(--ring-on);
+  outline: 2px solid var(--outline);
+  outline-offset: 7px;
+}
+
+.hero__group {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 768px) {
+  .hero__nameplate {
+    right: var(--s4);
+    padding-inline: var(--s4);
+    max-width: min(420px, 70%);
+  }
+}
+
+.dash__past {
+  margin-top: var(--s5);
 }
 
 .hero__hi {
@@ -1057,6 +1141,16 @@
   padding-top: var(--s4);
 }
 
+/* Paying for someone else is always the quieter of the two. */
+.pay-card__other .btn__face,
+.mine-panel__other .btn__face {
+  font-size: var(--t-sm);
+}
+
+.pay-card__other .btn__face {
+  padding-inline: var(--s3);
+}
+
 .pay-card--skeleton {
   min-height: 300px;
 }
@@ -1347,3 +1441,254 @@ select.input.select:disabled {
 }
 .balances > strong { font-size: var(--t-lg); }
 .balances > div { margin-top: var(--s2); }
+
+/* Groups page ----------------------------------------------------------------- */
+.groups__head {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.groups__notice {
+  margin-bottom: var(--s5);
+}
+
+.groups__section + .groups__section {
+  margin-top: var(--s6);
+}
+
+.groups__list {
+  margin: var(--s3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s4) 0;
+}
+
+.group-row + .group-row {
+  box-shadow: inset 0 2px 0 0 var(--mint-300);
+}
+
+.group-row__text {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.panel .group-row__name {
+  max-width: 100%;
+  font-size: var(--t-lg);
+  font-weight: 700;
+  color: var(--cocoa);
+  overflow-wrap: anywhere;
+}
+
+.panel .group-row__name:hover {
+  color: var(--teal-lo);
+}
+
+.group-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  font-size: var(--t-sm);
+  color: var(--cocoa-2);
+}
+
+.group-row__owed {
+  font-weight: 800;
+  color: var(--cocoa);
+  white-space: nowrap;
+}
+
+.group-row__actions {
+  display: flex;
+  gap: var(--s2);
+}
+
+.group-dialog__field {
+  width: 100%;
+  margin-top: var(--s4);
+  text-align: left;
+}
+
+.group-dialog__field .field__label {
+  color: var(--mint-50);
+}
+
+.group-dialog__hint {
+  font-size: var(--t-sm);
+  color: var(--mint-200);
+}
+
+.group-dialog__note {
+  margin-top: var(--s4);
+  text-align: left;
+}
+
+:root[data-motion="reduced"] .hero__portrait,
+:root[data-motion="reduced"] .hero__nameplate {
+  transition: none;
+}
+
+/* Pochi's tour ---------------------------------------------------------------- */
+/* Sized so the whole popup fits the window: the video gives way first. */
+.modal.tour {
+  max-width: min(1040px, calc(100vw - var(--s4)));
+  max-height: 100dvh;
+}
+
+.modal.tour--portrait {
+  max-width: min(440px, calc(100vw - var(--s4)));
+}
+
+.tour__box {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s4);
+  max-height: calc(100dvh - var(--s6));
+  overflow-y: auto;
+}
+
+/* Its own row, so the X never covers what the video is showing. */
+.tour__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tour__title {
+  font-size: var(--t-xl);
+  font-weight: 700;
+  color: var(--gold-hi);
+}
+
+.tour__close .btn__face {
+  min-height: 48px;
+  width: 52px;
+  padding: 0;
+}
+
+.tour__close .btn__face::after {
+  content: none;
+}
+
+.tour__video {
+  display: block;
+  justify-self: center;
+  max-width: 100%;
+  max-height: calc(100dvh - 268px);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-field);
+  background: var(--pine-950);
+  cursor: pointer;
+}
+
+.tour--portrait .tour__video {
+  aspect-ratio: 9 / 16;
+}
+
+.tour__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.tour__controls .btn__face {
+  min-width: 84px;
+}
+
+.tour__time {
+  flex: none;
+  font-size: var(--t-sm);
+  font-weight: 700;
+  color: var(--mint-50);
+}
+
+.tour__seek {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.tour__seek::-webkit-slider-runnable-track {
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--gold) var(--done), var(--track) var(--done));
+  box-shadow: 0 0 0 var(--line-sm) var(--cream);
+}
+
+.tour__seek::-moz-range-track {
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--gold) var(--done), var(--track) var(--done));
+  box-shadow: 0 0 0 var(--line-sm) var(--cream);
+}
+
+.tour__seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--gold-hi);
+  box-shadow: 0 0 0 var(--line) var(--outline);
+}
+
+.tour__seek::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--gold-hi);
+  box-shadow: 0 0 0 var(--line) var(--outline);
+}
+
+.tour__seek:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.tour__seek:active::-webkit-slider-thumb {
+  transform: scale(0.94);
+}
+
+.tour__seek:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: var(--r-pill);
+}
+
+.tour__steps {
+  color: var(--mint-100);
+  font-size: var(--t-sm);
+}
+
+.tour__steps summary {
+  width: fit-content;
+  padding: var(--s1) 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--gold-hi);
+  cursor: pointer;
+}
+
+.tour__steps summary:hover {
+  text-decoration: underline;
+}
+
+.tour__steps ol {
+  margin: var(--s2) 0 0;
+  padding-left: var(--s5);
+}
+

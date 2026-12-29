@@ -5,6 +5,7 @@ import { daysBetween, formatCalendarDate, formatInstant } from "@/shared/dates";
 import type { PayCard, PayStatus } from "@/shared/dto";
 import { BangIcon, CheckIcon, CrossIcon, HourglassIcon } from "../icons";
 import { PixelLink } from "../transition/PixelLink";
+import { postPayUrl } from "@/shared/group-links";
 
 export function StatusTag({ status }: { status: PayStatus }) {
   if (status === "cancelled")
@@ -88,9 +89,16 @@ export function DueLine({ card, today }: { card: PayCard; today: string }) {
   return <span>Due {date}</span>;
 }
 
-type Props = { card: PayCard; today: string; style?: React.CSSProperties; headingLevel?: "h2" | "h3" };
+type Props = {
+  groupId: string;
+  onPayForOthers: (card: PayCard) => void;
+  card: PayCard;
+  today: string;
+  style?: React.CSSProperties;
+  headingLevel?: "h2" | "h3";
+};
 
-export function PayCardView({ card, today, style, headingLevel: H = "h3" }: Props) {
+export function PayCardView({ groupId, onPayForOthers, card, today, style, headingLevel: H = "h3" }: Props) {
   const share = card.myShare;
   const owes = share && BigInt(share.remainingMinor) > 0n && (card.status === "active" || card.status === "overdue");
   return (
@@ -170,11 +178,18 @@ export function PayCardView({ card, today, style, headingLevel: H = "h3" }: Prop
           </span>
         </PixelLink>
         {owes ? (
-          <PixelLink href={`/post-pay?allocation=${share!.allocationId}`} className="btn btn--gold btn--sm" variant="run-left">
+          <PixelLink href={postPayUrl(groupId, { allocation: share!.allocationId })} className="btn btn--gold btn--sm" variant="run-left">
             <span className="btn__face">
               Pay my share<span className="sr-only"> of {card.payName}</span>
             </span>
           </PixelLink>
+        ) : null}
+        {card.canPayForOthers ? (
+          <button type="button" className="btn btn--sm pay-card__other" aria-haspopup="dialog" onClick={() => onPayForOthers(card)}>
+            <span className="btn__face">
+              Pay for other<span className="sr-only"> on {card.payName}</span>
+            </span>
+          </button>
         ) : null}
       </footer>
     </article>

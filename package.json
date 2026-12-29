@@ -1,6 +1,6 @@
 {
   "name": "tropang-pochi-budgets",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -19,7 +19,8 @@
     "user:deactivate": "tsx --conditions=react-server scripts/deactivate-user.ts",
     "demo:seed": "tsx --conditions=react-server scripts/seed-demo.ts",
     "test": "vitest run",
-    "screenshot": "node screenshot.mjs"
+    "screenshot": "node screenshot.mjs",
+    "tour:render": "node scripts/tour/render.mjs"
   },
   "dependencies": {
     "@netlify/functions": "7.1.1",

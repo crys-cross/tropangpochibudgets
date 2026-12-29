@@ -7,19 +7,33 @@ import { migrate } from "../scripts/migrate";
 import { getPool, query } from "@/server/db";
 import { encodeCursor } from "@/server/cursor";
 import { ApiError } from "@/server/http";
-import { cancelRequest, createRequest, editRequest, getRequestDetail, listPayable, listRequests } from "@/server/services/requests";
-import { recordPayment, recordPaymentBatch } from "@/server/services/payments";
+import * as requests from "@/server/services/requests";
+import * as payments from "@/server/services/payments";
+import { createGroup, disableGroup, inviteMember, leaveGroup, listGroups } from "@/server/services/groups";
+import { listDirectory } from "@/server/services/users";
 import { createSession, findLiveSession, revokeAllSessions } from "@/server/auth/sessions-db";
 import { clientIp } from "@/server/rate-limit";
 import { login } from "@/server/services/auth";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
+import type { BatchPaymentItem } from "@/shared/dto";
 import { createRequestSchema, type CreateRequestInput } from "@/server/validation";
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const ready = !!TEST_URL && process.env.DATABASE_URL === TEST_URL && new URL(TEST_URL).pathname.endsWith("_test");
 
 let A: string, B: string, C: string, Gone: string;
+/** The group most tests use. Everyone, including the deactivated account, is a member. */
+let G: string;
 let today: string;
+
+const { cancelRequest, editRequest, getRequestDetail } = requests;
+const { recordPayment } = payments;
+// The usual case: inside G, and each person paying their own shares.
+const createRequest = (by: string, body: CreateRequestInput, key: string) => requests.createRequest(by, G, body, key);
+const listRequests = (by: string, ...rest: Tail<typeof requests.listRequests>) => requests.listRequests(by, G, ...rest);
+const listPayable = (by: string, cursor: string | null, limit: number) => requests.listPayable(by, G, by, cursor, limit);
+const recordPaymentBatch = (by: string, items: BatchPaymentItem[], key: string) => payments.recordPaymentBatch(by, by, items, key);
+type Tail<F> = F extends (viewer: string, group: string, ...rest: infer R) => unknown ? R : never;
 
 const shift = (days: number) => {
   const [y, m, d] = today.split("-").map(Number);
@@ -34,6 +48,14 @@ async function addUser(name: string, active = true) {
   );
   return rows[0]!.id;
 }
+
+async function addGroup(creator: string, ...others: string[]) {
+  const { group } = await createGroup(creator, "Barkada", randomUUID());
+  for (const id of others) await query(`INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, [group.id, id]);
+  return group.id;
+}
+
+const loginOf = async (id: string) => (await query<{ login_name: string }>(`SELECT login_name FROM users WHERE id = $1`, [id])).rows[0]!.login_name;
 
 const input = (over: Partial<Record<string, unknown>> = {}): CreateRequestInput => {
   const body: Record<string, unknown> = {
@@ -72,9 +94,10 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
   });
 
   beforeEach(async () => {
-    await query(`TRUNCATE payments, request_allocations, pay_requests, sessions, rate_limit_buckets, users CASCADE`);
+    await query(`TRUNCATE payments, request_allocations, pay_requests, group_members, bill_groups, sessions, rate_limit_buckets, users CASCADE`);
     [A, B, C] = [await addUser("Ana"), await addUser("Ben"), await addUser("Cai")];
     Gone = await addUser("Gone", false);
+    G = await addGroup(A, B, C, Gone);
   });
 
   afterAll(async () => {
@@ -223,14 +246,14 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
     for (const [i, due] of dates.entries()) {
       await query(`WITH bill AS (
         INSERT INTO pay_requests (created_by, pay_name, due_date, total_amount_minor, currency, split_mode,
-          creation_key, creation_payload_hash, created_at)
-        VALUES ($1, $2, $3, 100, 'PHP', 'even', gen_random_uuid(), 'test', $4) RETURNING id
+          creation_key, creation_payload_hash, created_at, group_id)
+        VALUES ($1, $2, $3, 100, 'PHP', 'even', gen_random_uuid(), 'test', $4, $6) RETURNING id
       ) INSERT INTO request_allocations (request_id, user_id, allocated_amount_minor) SELECT id, $5, 100 FROM bill`,
-        [i === 1 ? A : B, due, due, i === 4 ? "2027-01-12 00:00Z" : "2026-12-20 00:00Z", i === 1 ? C : A]);
+        [i === 1 ? A : B, due, due, i === 4 ? "2027-01-12 00:00Z" : "2026-12-20 00:00Z", i === 1 ? C : A, G]);
     }
     for (const userId of [null, A]) {
       const f = { from: "2027-01-01", to: "2027-01-31", direction: "all" as const, userId };
-      const oldCursor = encodeCursor({ scope: `tab:active:${f.from}:${f.to}:${userId ?? ""}`, key: f.from, id: randomUUID() });
+      const oldCursor = encodeCursor({ scope: `${G}:tab:active:${f.from}:${f.to}:${userId ?? ""}`, key: f.from, id: randomUUID() });
       await expectApiError(listRequests(C, "active", oldCursor, 1, f), 400, "INVALID_CURSOR");
       // These fixed dates move from active to overdue as the calendar advances.
       for (const tab of ["active", "overdue"] as const) {
@@ -563,7 +586,7 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       );
       expect((await getRequestDetail(A, other)).paidMinor).toBe("0"); // the whole batch was rejected
       await expect(
-        query(`INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash) VALUES ($1, $2, 1, $3, '\\x00')`, [
+        query(`INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash, recorded_by) VALUES ($1, $2, 1, $3, '\\x00', $2)`, [
           b.id,
           B,
           randomUUID(),
@@ -748,6 +771,233 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
     });
   });
 
+  describe("groups", () => {
+    const settle = async (id: string, ...people: string[]) => {
+      for (const u of people) {
+        const a = await allocationOf(id, u);
+        await recordPayment(u, a.id, a.allocated_amount_minor, randomUUID());
+      }
+    };
+
+    it("makes a group once per key and starts new accounts with none", async () => {
+      const D = await addUser("Dee");
+      expect(await listGroups(D)).toEqual([]);
+      const key = randomUUID();
+      const first = await createGroup(D, "Trip", key);
+      expect(await createGroup(D, "Trip", key)).toEqual({ group: first.group, replayed: true });
+      await expectApiError(createGroup(D, "Other", key), 409, "IDEMPOTENCY_KEY_REUSED");
+      expect(await listGroups(D)).toEqual([{ id: first.group.id, name: "Trip", role: "creator", state: "active", owedMinor: "0" }]);
+    });
+
+    it("lets only the creator invite, by exact login name, effective immediately", async () => {
+      const D = await addUser("Dee");
+      const login = await loginOf(D);
+      await expectApiError(inviteMember(B, G, login), 403, "NOT_YOUR_GROUP");
+      await expectApiError(inviteMember(D, G, login), 404, "NOT_FOUND");
+      await expectApiError(inviteMember(A, G, login.slice(0, -1)), 422, "UNKNOWN_LOGIN");
+      await expectApiError(inviteMember(A, G, "Dee"), 422, "UNKNOWN_LOGIN");
+      await expectApiError(inviteMember(A, G, await loginOf(Gone)), 422, "UNKNOWN_LOGIN");
+      expect(await inviteMember(A, G, login)).toEqual({ displayName: "Dee", already: false });
+      expect(await inviteMember(A, G, login)).toEqual({ displayName: "Dee", already: true });
+      await createRequest(D, input({ participantIds: [A, D] }), randomUUID());
+      expect((await listGroups(D))[0]).toMatchObject({ id: G, role: "invited", owedMinor: "5000" });
+    });
+
+    it("hides everything from people outside the group", async () => {
+      const D = await addUser("Dee");
+      const { id } = await createRequest(A, input(), randomUUID());
+      const a = await allocationOf(id, A);
+      const text = { payName: "x", description: "" };
+      for (const p of [
+        () => requests.listRequests(D, G, "active", null, 20),
+        () => getRequestDetail(D, id),
+        () => requests.listPayable(D, G, D, null, 20),
+        () => requests.listPayable(D, G, A, null, 20),
+        () => listDirectory(D, G, "filter", "", null, 50),
+        () => requests.createRequest(D, G, input({ participantIds: [A] }), randomUUID()),
+        () => editRequest(D, id, { revision: 0, paidMinor: "0", changes: text }),
+        () => cancelRequest(D, id),
+        () => recordPayment(D, a.id, "1", randomUUID()),
+        () => payments.recordPaymentBatch(D, A, [{ allocationId: a.id, amountMinor: "1" }], randomUUID()),
+      ]) await expectApiError(p(), 404, "NOT_FOUND");
+      await expect(
+        query(`INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash, recorded_by)
+               VALUES ($1, $2, 1, $3, '\\x00', $4)`, [a.id, A, randomUUID(), D]),
+      ).rejects.toThrow(/not a current member/);
+    });
+
+    it("keeps lists, totals, people and cursors inside one group", async () => {
+      const other = await addGroup(B, A);
+      await createRequest(B, input({ payName: "one" }), randomUUID());
+      await createRequest(B, input({ payName: "two" }), randomUUID());
+      const mine = await requests.createRequest(B, other, input({ payName: "elsewhere", participantIds: [A] }), randomUUID());
+
+      const list = await listRequests(A, "active", null, 1);
+      expect(list).toMatchObject({ counts: { active: 2 }, mine: { openCount: 2 }, group: { id: G } });
+      const there = await requests.listRequests(A, other, "active", null, 20);
+      expect(there.cards.map((c) => c.payName)).toEqual(["elsewhere"]);
+      expect(there.mine.owedMinor).toBe("10000");
+      await expectApiError(requests.listRequests(A, other, "active", list.nextCursor, 1), 400, "INVALID_CURSOR");
+      expect((await requests.listPayable(A, other, A, null, 20)).totalOwedMinor).toBe("10000");
+      expect((await getRequestDetail(A, mine.id)).group.id).toBe(other);
+      expect((await listDirectory(A, other, "members", "", null, 50)).users.map((u) => u.id).sort()).toEqual([A, B].sort());
+      expect((await listGroups(A)).map((g) => g.owedMinor)).toEqual([list.mine.owedMinor, "10000"]);
+
+      await expectApiError(requests.createRequest(B, other, input({ participantIds: [C] }), randomUUID()), 422, "INVALID_PARTICIPANT");
+      const key = randomUUID();
+      const body = input({ participantIds: [A] });
+      await requests.createRequest(B, other, body, key);
+      await expectApiError(createRequest(B, body, key), 409, "IDEMPOTENCY_KEY_REUSED");
+
+      const [here, away] = [(await allocationOf(list.cards[0]!.id, A)).id, (await allocationOf(mine.id, A)).id];
+      await expectApiError(
+        recordPaymentBatch(A, [{ allocationId: here, amountMinor: "1" }, { allocationId: away, amountMinor: "1" }], randomUUID()), 404, "NOT_FOUND");
+    });
+
+    it("blocks leaving until shares are paid and posted requests are paid or cancelled", async () => {
+      await expectApiError(leaveGroup(A, G), 403, "CREATOR_CANNOT_LEAVE");
+      const owes = await createRequest(A, input({ dueDate: shift(-3) }), randomUUID());
+      await expectApiError(leaveGroup(B, G), 409, "GROUP_NOT_CLEARED");
+      await settle(owes.id, B);
+      const posted = await createRequest(B, input({ participantIds: [C] }), randomUUID());
+      await expectApiError(leaveGroup(B, G), 409, "GROUP_NOT_CLEARED");
+      await cancelRequest(B, posted.id);
+
+      vi.stubEnv("ENABLE_DELEGATED_REQUESTS", "true");
+      const receives = await createRequest(A, input({ requesterId: B, participantIds: [C] }), randomUUID());
+      vi.unstubAllEnvs();
+      await expectApiError(leaveGroup(B, G), 409, "GROUP_NOT_CLEARED");
+      await settle(receives.id, C);
+      await leaveGroup(B, G);
+      await leaveGroup(B, G); // twice is harmless
+      expect((await listGroups(B))[0]).toMatchObject({ state: "left", owedMinor: "0" });
+    });
+
+    it("keeps a left group readable up to leaving, and restores everything when invited back", async () => {
+      const before = await createRequest(A, input({ payName: "before", participantIds: [B, C] }), randomUUID());
+      await settle(before.id, B);
+      await leaveGroup(B, G);
+      const after = await createRequest(A, input({ payName: "after", participantIds: [A, C] }), randomUUID());
+      const c = await allocationOf(before.id, C);
+      await recordPayment(C, c.id, "100", randomUUID());
+
+      const list = await listRequests(B, "active", null, 20);
+      expect(list.cards).toHaveLength(1);
+      expect(list.cards[0]).toMatchObject({ payName: "before", paidMinor: "5100", canPayForOthers: false });
+      expect(list.counts.active).toBe(1);
+      expect((await getRequestDetail(B, before.id)).history).toHaveLength(2);
+      await expectApiError(getRequestDetail(B, after.id), 404, "NOT_FOUND");
+      const seen = (await listDirectory(B, G, "filter", "", null, 50)).users.map((u) => u.id);
+      expect(seen.sort()).toEqual([A, B, C].sort());
+      for (const p of [
+        () => createRequest(B, input({ participantIds: [A] }), randomUUID()),
+        () => listPayable(B, null, 20),
+        () => listDirectory(B, G, "members", "", null, 50),
+        () => payments.recordPaymentBatch(B, C, [{ allocationId: c.id, amountMinor: "1" }], randomUUID()),
+      ]) await expectApiError(p(), 409, "GROUP_READ_ONLY");
+      await expectApiError(createRequest(A, input({ participantIds: [B] }), randomUUID()), 422, "INVALID_PARTICIPANT");
+
+      // A share posted after leaving looks exactly like one that never existed.
+      const later = await allocationOf(after.id, C);
+      const answer = (id: string) => payments.recordPaymentBatch(B, C, [{ allocationId: id, amountMinor: "1" }], randomUUID()).catch((e) => [e.status, e.code, e.message]);
+      expect(await answer(later.id)).toEqual(await answer(randomUUID()));
+      const single = (id: string) => recordPayment(B, id, "1", randomUUID()).catch((e) => [e.status, e.code, e.message]);
+      expect(await single(later.id)).toEqual(await single(randomUUID()));
+
+      await inviteMember(A, G, await loginOf(B));
+      expect((await listRequests(B, "active", null, 20)).counts.active).toBe(2);
+    });
+
+    it("disables only when cleared, permanently, and stays readable", async () => {
+      const paid = await createRequest(B, input({ participantIds: [B] }), randomUUID());
+      const open = await createRequest(B, input({ participantIds: [C] }), randomUUID());
+      await expectApiError(disableGroup(B, G), 403, "NOT_YOUR_GROUP");
+      await settle(paid.id, B);
+      await expectApiError(disableGroup(A, G), 409, "GROUP_NOT_CLEARED");
+      await cancelRequest(B, open.id);
+      await disableGroup(A, G);
+      await disableGroup(A, G);
+      for (const u of [A, C]) expect((await listRequests(u, "paid", null, 20)).cards).toHaveLength(1);
+      expect((await getRequestDetail(A, paid.id)).group.state).toBe("disabled");
+      await expectApiError(createRequest(A, input(), randomUUID()), 409, "GROUP_READ_ONLY");
+      await expectApiError(inviteMember(A, G, await loginOf(B)), 409, "GROUP_READ_ONLY");
+      await expect(query(`UPDATE bill_groups SET disabled_at = NULL WHERE id = $1`, [G])).rejects.toThrow(/permanent/);
+    });
+
+    it("never bills someone who is leaving, or posts into a group being disabled", async () => {
+      for (let i = 0; i < 8; i++) {
+        const group = await addGroup(A, B);
+        const [bill, leave] = await Promise.allSettled([
+          requests.createRequest(A, group, input({ participantIds: [B] }), randomUUID()), leaveGroup(B, group),
+        ]);
+        expect([bill, leave].filter((x) => x.status === "fulfilled")).toHaveLength(1);
+        const solo = await addGroup(A);
+        const [post, disable] = await Promise.allSettled([
+          requests.createRequest(A, solo, input({ participantIds: [A] }), randomUUID()), disableGroup(A, solo),
+        ]);
+        expect([post, disable].filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      }
+    });
+  });
+
+  describe("paying for others", () => {
+    const payFor = (by: string, owner: string, allocationId: string, amountMinor: string, key = randomUUID(), expectedRemainingMinor?: string) =>
+      payments.recordPaymentBatch(by, owner, [{ allocationId, amountMinor, expectedRemainingMinor }], key);
+
+    it("records on the owner's share and names both people in the history", async () => {
+      const { id } = await createRequest(A, input({ participantIds: [B] }), randomUUID());
+      const b = await allocationOf(id, B);
+      expect((await listRequests(C, "active", null, 20)).cards[0]).toMatchObject({ myShare: null, canPayForOthers: true });
+      expect((await listRequests(B, "active", null, 20)).cards[0]!.canPayForOthers).toBe(false);
+      await payFor(C, B, b.id, "4000", randomUUID(), "10000");
+      await recordPayment(B, b.id, "6000", randomUUID());
+      const d = await getRequestDetail(C, id);
+      expect(d.status).toBe("paid");
+      expect(d.history.map((h) => [h.payerName, h.recordedByName, h.amountMinor])).toEqual([["Ben", null, "6000"], ["Ben", "Cai", "4000"]]);
+      expect(d.canPayForOthers).toBe(false);
+    });
+
+    it("lists the chosen person's shares, always including the one that was picked", async () => {
+      const ids = [];
+      for (const n of ["a", "b", "c"]) ids.push((await createRequest(A, input({ payName: n, participantIds: [B] }), randomUUID())).id);
+      const page = await requests.listPayable(C, G, B, null, 1);
+      const hidden = ids.find((id) => id !== page.cards[0]!.id)!;
+      const pinned = await requests.listPayable(C, G, B, null, 1, (await allocationOf(hidden, B)).id);
+      expect(pinned).toMatchObject({ owner: { id: B, displayName: "Ben" }, totalOwedMinor: "30000", openShareCount: 3 });
+      expect(pinned.cards.map((c) => c.id)).toEqual([page.cards[0]!.id, hidden]);
+      await expectApiError(requests.listPayable(C, G, await addUser("Dee"), null, 20), 404, "NOT_FOUND");
+    });
+
+    it("rejects a wrong owner, and a key reused by a different recorder", async () => {
+      const { id } = await createRequest(A, input(), randomUUID());
+      const b = await allocationOf(id, B);
+      await expectApiError(payFor(C, A, b.id, "100"), 403, "NOT_YOUR_SHARE");
+      const key = randomUUID();
+      await payFor(C, B, b.id, "100", key);
+      expect((await payFor(C, B, b.id, "100", key)).replayed).toBe(true);
+      await expectApiError(payFor(A, B, b.id, "100", key), 409, "IDEMPOTENCY_KEY_REUSED");
+    });
+
+    it("records only one of two payments reviewed against the same balance", async () => {
+      const { id } = await createRequest(A, input({ participantIds: [B] }), randomUUID());
+      const b = await allocationOf(id, B);
+      const both = await Promise.allSettled([payFor(B, B, b.id, "5000", randomUUID(), "10000"), payFor(C, B, b.id, "5000", randomUUID(), "10000")]);
+      expect(both.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      expect(((both.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as ApiError).code).toBe("BALANCE_CHANGED");
+      expect((await getRequestDetail(A, id)).paidMinor).toBe("5000");
+    });
+
+    it("lets others clear what a deactivated member still owes", async () => {
+      const { id } = await createRequest(A, input({ participantIds: [B] }), randomUUID());
+      await query(`UPDATE users SET is_active = false WHERE id = $1`, [B]);
+      const people = async (p: "members" | "payers") => (await listDirectory(A, G, p, "", null, 50)).users.map((u) => u.displayName);
+      expect(await people("payers")).toEqual(["Ben", "Cai"]);
+      expect(await people("members")).toEqual(["Ana", "Cai"]);
+      await payFor(A, B, (await allocationOf(id, B)).id, "10000");
+      await disableGroup(A, G);
+    });
+  });
+
   describe("database guards", () => {
     it("blocks edits and deletes of financial records", async () => {
       const { id } = await createRequest(A, input(), randomUUID());
@@ -761,7 +1011,7 @@ describe.skipIf(!ready)("services against PostgreSQL", () => {
       const { id } = await createRequest(A, input(), randomUUID());
       const a = await allocationOf(id, A);
       await expect(
-        query(`INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash) VALUES ($1, $2, 1, $3, '\\x00')`, [
+        query(`INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash, recorded_by) VALUES ($1, $2, 1, $3, '\\x00', $2)`, [
           a.id,
           B,
           randomUUID(),

@@ -4,6 +4,10 @@ export type PayStatus = "active" | "overdue" | "paid" | "cancelled";
 export type Tab = PayStatus;
 export const TABS: Tab[] = ["active", "overdue", "paid", "cancelled"];
 
+export type Group = { id: string; name: string; role: "creator" | "invited"; state: "active" | "left" | "disabled" };
+/** A group on the Groups page, with what the viewer owes there. */
+export type GroupRow = Group & { owedMinor: string };
+
 export type MoneySettings = { currency: string; currencyExponent: number; timezone: string };
 
 export type MyShare = {
@@ -34,6 +38,8 @@ export type PayCard = {
   cancelledAt: string | null;
   cancelledByName: string | null;
   myShare: MyShare | null;
+  /** Someone else still owes on this open request, and the viewer may pay for them. */
+  canPayForOthers: boolean;
 };
 
 export type TabCounts = Record<Tab, number>;
@@ -50,6 +56,7 @@ export type BalanceLine = {
 };
 
 export type RequestList = {
+  group: Group;
   balances: BalanceLine[];
   tab: Tab;
   cards: PayCard[];
@@ -63,6 +70,7 @@ export type RequestList = {
 };
 
 export type Participant = {
+  allocationId: string;
   userId: string;
   displayName: string;
   allocatedMinor: string;
@@ -74,11 +82,14 @@ export type Participant = {
 export type PaymentEntry = {
   id: string;
   payerName: string;
+  /** Set when someone else recorded it for the payer. */
+  recordedByName: string | null;
   amountMinor: string;
   recordedAt: string;
 };
 
 export type RequestDetail = PayCard & {
+  group: Group;
   revision: number;
   requesterId: string;
   description: string;
@@ -92,13 +103,17 @@ export type RequestDetail = PayCard & {
 };
 
 export type DirectoryUser = { id: string; displayName: string };
+export type DirectoryPurpose = "members" | "payers" | "filter";
 
 export type PayableList = {
+  group: Group;
+  /** Whose shares these are. On these cards `myShare` is this person's share. */
+  owner: DirectoryUser;
   cards: PayCard[];
   businessDate: string;
   timezone: string;
   nextCursor: string | null;
-  /** Sum of the caller's remaining amounts over ALL payable shares, not just this page. */
+  /** Sum of the owner's remaining amounts over ALL payable shares, not just this page. */
   totalOwedMinor: string;
   openShareCount: number;
 };
@@ -110,7 +125,15 @@ export type PaymentResult = {
   request: Pick<PayCard, "id" | "payName" | "status" | "totalMinor" | "paidMinor" | "remainingMinor" | "settledCount" | "participantCount">;
 };
 
-export type BatchPaymentItem = { allocationId: string; amountMinor: string };
+/** The most shares one Post Pay submission can record. */
+export const MAX_BATCH_ITEMS = 50;
+
+export type BatchPaymentItem = {
+  allocationId: string;
+  amountMinor: string;
+  /** The balance the person reviewed. If it changed, nothing is recorded. */
+  expectedRemainingMinor?: string;
+};
 
 export type BatchPaymentResult = {
   replayed: boolean;

@@ -1321,3 +1321,60 @@
   margin-left: auto;
   font-size: var(--t-lg);
 }
+
+/* Paying for someone else ------------------------------------------------------ */
+.pay-as {
+  flex: none;
+  align-self: flex-start;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+
+.pay-as .segmented__opt span {
+  padding: var(--s2) var(--s4);
+  white-space: nowrap;
+}
+
+.pay-as__who {
+  margin-bottom: var(--s5);
+}
+
+@media (max-width: 767px) {
+  .page-head:has(.pay-as) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+
+.mine-panel__other {
+  margin-top: var(--s5);
+}
+
+.pick {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+  max-height: 44dvh;
+  margin: var(--s4) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pick__opt .btn__face {
+  justify-content: space-between;
+  white-space: normal;
+}
+
+.pick__name {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.pick__owes {
+  flex: none;
+  font-family: var(--font-text);
+  font-size: var(--t-sm);
+}

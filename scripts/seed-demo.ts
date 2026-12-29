@@ -7,7 +7,8 @@ import { parseArgs } from "./_env";
 import { getConfig } from "@/server/config";
 import { getPool } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
-import { createRequest } from "@/server/services/requests";
+import { cancelRequest, createRequest } from "@/server/services/requests";
+import { createGroup, inviteMember } from "@/server/services/groups";
 import { recordPayment } from "@/server/services/payments";
 import type { CreateRequestInput } from "@/server/validation";
 
@@ -49,7 +50,11 @@ async function main() {
   }
 
   const peso = (n: string) => n.replace(".", "");
-  const make = async (creator: string, input: CreateRequestInput) => (await createRequest(ids[creator]!, input, randomUUID())).id;
+  const { group } = await createGroup(ids.mika!, "Example Barkada", randomUUID());
+  for (const m of members.slice(1)) await inviteMember(ids.mika!, group.id, m.login);
+  await createGroup(ids.mika!, "Example Beach Trip", randomUUID());
+
+  const make = async (creator: string, input: CreateRequestInput) => (await createRequest(ids[creator]!, group.id, input, randomUUID())).id;
   const share = async (requestId: string, login: string) => {
     const { rows } = await pool.query<{ id: string; allocated_amount_minor: string }>(
       `SELECT id, allocated_amount_minor FROM request_allocations WHERE request_id = $1 AND user_id = $2`,
@@ -138,7 +143,17 @@ async function main() {
   });
   for (const l of ["bea", "jun", "mika"]) await pay(router, l);
 
-  console.log("\nSeeded 7 sample requests.", mustChange ? "Members must change password at first login." : "");
+  const karaoke = await make("bea", {
+    payName: "Karaoke night",
+    description: "Moved to next month.",
+    dueDate: shiftDate(9),
+    totalAmountMinor: peso("1800.00"),
+    splitMode: "even",
+    participantIds: everyone(["mika", "jun", "bea"]),
+  });
+  await cancelRequest(ids.bea!, karaoke);
+
+  console.log("\nSeeded 2 groups and 8 sample requests.", mustChange ? "Members must change password at first login." : "");
 }
 
 main()

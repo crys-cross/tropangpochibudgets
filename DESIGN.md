@@ -3,7 +3,7 @@
 Status: in use. The 3D look was approved and built in 0.2.0 (2026-12-28). It replaced the pixel look and kept the same layouts.
 
 ## Brief
-- **Client:** a private group of friends (a barkada). The group owner sets up the accounts.
+- **Client:** private groups of friends (a barkada). The owner sets up the accounts.
 - **Audience:** members of that group, mostly on their phones, sometimes on laptops
 - **Main job:** see what you owe, then record what you paid
 - **Should feel:** warm, playful, clear about money
@@ -50,6 +50,7 @@ Status always has an icon and a word as well as a color, so it works for people 
 | Text | M PLUS Rounded 1c | Body text and all amounts |
 
 - Amounts use the text font at weight 800 with `tabular-nums`, even inside a heading.
+- Paying for someone else is always the quieter button: smaller, and green beside the gold **Pay my share**. The final review names the person in its heading.
 - Amounts never break mid-number. One that doesn't fit moves to its own row.
 - Headings on the sky get an ink edge (`--text-edge`).
 
@@ -64,6 +65,8 @@ Status always has an icon and a word as well as a color, so it works for people 
 |---|---|
 | Pochi (`Pochi.tsx`) | Guide and feedback: blinks, hops, cheers, shakes, worries. Rendered in Blender; every face of a pose shares one outline |
 | Speech box | Pochi tells you what you owe, typed out on the dashboard |
+| Gold plate | Names the current group on the speech box and opens the Groups page. Long names are cut short, never wrapped |
+| Pochi's tour | Tapping his portrait offers a silent video of the real screens. He stands in a caption band below them, so he never covers what he explains |
 | Block button | Rises on hover and presses down into its base. A small highlight makes it look glossy |
 | Focus ring | A gold band with an ink line outside it, so it shows on paper and on sky. Set through `--ring` |
 | Coin meter | Ten segments showing how much of a bill is recorded. Decorative, since the amounts are written beside it |
@@ -98,4 +101,6 @@ Friendly, short and exact, with a little Filipino warmth. Pochi can be playful, 
 ## Known issues
 - On a phone, the **Log in** button is below the first screen (about 890px down at 390px wide).
 - On a phone, the login screen's **Animations** switch is below the first screen (about 1,050px down at 390px wide).
+- On a phone, **Invite** and **Disable** sit under the group's name, because both don't fit beside it.
+- The tour shows the screens as they were in 0.3.0. Run `npm run tour:render` when they change.
 - On desktop details, amounts near ₱100,000,000.00 make the **Everyone's share** table scroll sideways.

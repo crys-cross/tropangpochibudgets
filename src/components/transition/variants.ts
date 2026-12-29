@@ -13,6 +13,7 @@ const SPREAD_MS = COVER_MS - TILE_MS - 40;
 export function labelFor(path: string): string {
   if (path === "/" || path.startsWith("/?")) return "Home";
   if (path.startsWith("/request-pay")) return "Request pay";
+  if (path.startsWith("/groups")) return "Groups";
   if (path.startsWith("/post-pay")) return "Post pay";
   if (path.startsWith("/requests/")) return "Pay details";
   if (path.startsWith("/login")) return "See you soon";

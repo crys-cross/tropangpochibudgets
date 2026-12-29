@@ -1,0 +1,20 @@
+[
+  { "at": 0, "shot": "active", "focus": "hero", "face": "happy", "text": "Hi, I'm Pochi! Here's how the app works, in one minute." },
+  { "at": 4, "shot": "active", "focus": "requestPay", "tap": true, "text": "Paid for something shared? Tap Request Pay." },
+  { "at": 7, "shot": "request", "focus": "bill", "pan": true, "text": "Name the bill, then set the due date and total." },
+  { "at": 11, "shot": "request", "focus": "people", "text": "Pick who shares it. Split it evenly, or enter custom amounts." },
+  { "at": 15, "shot": "request", "focus": "preview", "tap": true, "text": "Check what each person owes, then create the request." },
+  { "at": 19, "shot": "active", "focus": "postPay", "tap": true, "text": "Paid someone back? Tap Post Pay to record it." },
+  { "at": 22, "shot": "post", "focus": "shares", "text": "Select every share you paid. You can pick more than one." },
+  { "at": 26, "shot": "post", "focus": "tally", "text": "The summary shows your total, what you're paying now, and what's left." },
+  { "at": 30, "shot": "post", "focus": "amounts", "tap": true, "text": "Lower an amount if you paid only part. Then review and record." },
+  { "at": 34, "shot": "active", "focus": "board", "text": "Active: still open, and not past the due date." },
+  { "at": 37, "shot": "overdue", "focus": "board", "face": "worried", "text": "Overdue: past the due date. You can still pay these." },
+  { "at": 40, "shot": "paid", "focus": "board", "face": "happy", "text": "Paid: every person's share is settled." },
+  { "at": 43, "shot": "cancelled", "focus": "board", "text": "Cancelled: stopped by whoever posted it. Its history stays." },
+  { "at": 46, "shot": "active", "focus": "filterButton", "tap": true, "text": "Looking for something? Tap Filter." },
+  { "at": 48, "shot": "filter", "focus": "filterWho", "text": "Set due dates, and pick a person." },
+  { "at": 51, "shot": "filter", "focus": "filterDirection", "tap": true, "text": "Requested means they get paid. To pay means they owe." },
+  { "at": 54, "shot": "filtered", "focus": "results", "text": "See the matches and their totals. Clear filter resets it." },
+  { "at": 57, "shot": "active", "focus": "hero", "face": "happy", "text": "That's it! Tap my picture any time to watch again." }
+]

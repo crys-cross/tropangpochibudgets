@@ -4,6 +4,7 @@ import { getConfig } from "../config";
 import { isUniqueViolation, withTransaction } from "../db";
 import { ApiError } from "../http";
 import { safeEqual, sha256 } from "../auth/tokens";
+import { requireRequestGroup, requireWritableGroup } from "./groups";
 import { batchFingerprint, canonicalBatch, deriveItemKey } from "../batch-keys";
 import type { BatchPaymentItem, BatchPaymentResult, PaymentResult, Tab } from "@/shared/dto";
 
@@ -16,11 +17,11 @@ const CURRENT_SHARE = `SELECT a.user_id, a.allocated_amount_minor
 /** Canonical allocation/amount fingerprint for idempotent replays. */
 const fingerprint = (allocationId: string, amountMinor: string) => sha256(JSON.stringify([allocationId, amountMinor]));
 
-type PriorPayment = { id: string; payload_hash: Buffer; amount_minor: string; recorded_at: Date; allocation_id: string };
+type PriorPayment = { id: string; payload_hash: Buffer; amount_minor: string; recorded_at: Date; allocation_id: string; recorder: string };
 
 async function findPrior(c: pg.PoolClient, payerId: string, key: string): Promise<PriorPayment | null> {
   const { rows } = await c.query<PriorPayment>(
-    `SELECT id, payload_hash, amount_minor, recorded_at, allocation_id
+    `SELECT id, payload_hash, amount_minor, recorded_at, allocation_id, COALESCE(recorded_by, payer_user_id) AS recorder
        FROM payments WHERE payer_user_id = $1 AND idempotency_key = $2`,
     [payerId, key],
   );
@@ -83,8 +84,8 @@ async function snapshot(c: pg.PoolClient, allocationId: string, requestId: strin
   };
 }
 
-async function replay(c: pg.PoolClient, prior: PriorPayment, hash: Buffer, requestId: string): Promise<PaymentResult> {
-  if (!safeEqual(prior.payload_hash, hash)) {
+async function replay(c: pg.PoolClient, prior: PriorPayment, recorderId: string, hash: Buffer, requestId: string): Promise<PaymentResult> {
+  if (prior.recorder !== recorderId || !safeEqual(prior.payload_hash, hash)) {
     throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This submission key was already used for a different payment. Review and submit again.");
   }
   // Replays return the original payment; balances may reflect newer payments by others.
@@ -97,7 +98,7 @@ async function replay(c: pg.PoolClient, prior: PriorPayment, hash: Buffer, reque
 
 /**
  * Records a payment against the caller's own allocation (ARCHITECTURE.md §9.2).
- * READ COMMITTED + explicit row locks: parent request first, then the allocation.
+ * READ COMMITTED + explicit row locks: group, parent request, then the allocation.
  */
 export async function recordPayment(payerId: string, allocationId: string, amountMinor: string, key: string): Promise<PaymentResult> {
   const hash = fingerprint(allocationId, amountMinor);
@@ -109,6 +110,7 @@ export async function recordPayment(payerId: string, allocationId: string, amoun
       const requestId = link.rows[0]?.request_id;
       if (!requestId) throw new ApiError(404, "NOT_FOUND", "That share does not exist.");
 
+      await requireRequestGroup(c, payerId, requestId, true, "share");
       await c.query(`SELECT id FROM pay_requests WHERE id = $1 FOR UPDATE`, [requestId]);
       const alloc = await c.query<{ user_id: string; allocated_amount_minor: string }>(
         CURRENT_SHARE,
@@ -121,7 +123,7 @@ export async function recordPayment(payerId: string, allocationId: string, amoun
 
       // Idempotency is checked BEFORE the settled check, so a retry after full settlement replays.
       const prior = await findPrior(c, payerId, key);
-      if (prior) return replay(c, prior, hash, requestId);
+      if (prior) return replay(c, prior, payerId, hash, requestId);
       await rejectCancelled(c, [requestId]);
 
       const paid = await c.query<{ paid: string }>(
@@ -140,8 +142,8 @@ export async function recordPayment(payerId: string, allocationId: string, amoun
       }
 
       const ins = await c.query<{ id: string; recorded_at: Date }>(
-        `INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash)
-         VALUES ($1, $2, $3::bigint, $4, $5)
+        `INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash, recorded_by)
+         VALUES ($1, $2, $3::bigint, $4, $5, $2)
          RETURNING id, recorded_at`,
         [allocationId, payerId, amountMinor, key, hash],
       );
@@ -161,7 +163,7 @@ export async function recordPayment(payerId: string, allocationId: string, amoun
         const prior = await findPrior(c, payerId, key);
         if (!prior) throw err;
         const link = await c.query<{ request_id: string }>(`SELECT request_id FROM request_allocations WHERE id = $1`, [prior.allocation_id]);
-        return replay(c, prior, hash, link.rows[0]!.request_id);
+        return replay(c, prior, payerId, hash, link.rows[0]!.request_id);
       });
     }
     throw err;
@@ -176,7 +178,7 @@ type KeyedItem = BatchPaymentItem & { key: string; amount: bigint };
 
 async function findBatchPriors(c: pg.PoolClient, payerId: string, items: KeyedItem[]): Promise<Map<string, PriorPayment>> {
   const { rows } = await c.query<PriorPayment & { idempotency_key: string }>(
-    `SELECT id, payload_hash, amount_minor, recorded_at, allocation_id, idempotency_key::text AS idempotency_key
+    `SELECT id, payload_hash, amount_minor, recorded_at, allocation_id, COALESCE(recorded_by, payer_user_id) AS recorder, idempotency_key::text AS idempotency_key
        FROM payments WHERE payer_user_id = $1 AND idempotency_key = ANY($2::uuid[])`,
     [payerId, items.map((i) => i.key)],
   );
@@ -187,6 +189,7 @@ async function findBatchPriors(c: pg.PoolClient, payerId: string, items: KeyedIt
  *  mismatched reuse. Returns null when the key has never been used. */
 async function replayBatch(
   c: pg.PoolClient,
+  recorderId: string,
   payerId: string,
   items: KeyedItem[],
   hash: Buffer,
@@ -197,7 +200,7 @@ async function replayBatch(
   const matched: PriorPayment[] = [];
   for (const item of items) {
     const p = priors.get(item.key);
-    if (!p || p.allocation_id !== item.allocationId || !safeEqual(p.payload_hash, hash)) {
+    if (!p || p.recorder !== recorderId || p.allocation_id !== item.allocationId || !safeEqual(p.payload_hash, hash)) {
       throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This submission key was already used for a different payment. Review and submit again.");
     }
     matched.push(p);
@@ -220,16 +223,22 @@ function summarize(replayed: boolean, items: PaymentResult[]): BatchPaymentResul
 }
 
 /**
- * Records several payments against the caller's own allocations in ONE transaction.
- * Locks parent requests in ascending ID order, then allocations in ascending ID order, so
+ * Records several payments against one member's allocations in ONE transaction. The payer is
+ * always the shares' owner; the recorder is the caller, who may be paying for them (§9.3).
+ * Locks the group, then parent requests in ascending ID order, then allocations in ascending ID order, so
  * overlapping batches serialize without deadlocks. Any failing item rejects the whole batch.
  */
-export async function recordPaymentBatch(payerId: string, input: readonly BatchPaymentItem[], batchKey: string): Promise<BatchPaymentResult> {
+export async function recordPaymentBatch(
+  recorderId: string,
+  payerId: string,
+  input: readonly BatchPaymentItem[],
+  batchKey: string,
+): Promise<BatchPaymentResult> {
   const hash = batchFingerprint(input);
   // Respond in the caller's order; lock and hash in canonical order.
   const inOrder: KeyedItem[] = input.map((i) => {
     const allocationId = i.allocationId.toLowerCase();
-    return { allocationId, amountMinor: i.amountMinor, key: deriveItemKey(batchKey, allocationId), amount: BigInt(i.amountMinor) };
+    return { ...i, allocationId, amountMinor: i.amountMinor, key: deriveItemKey(batchKey, allocationId), amount: BigInt(i.amountMinor) };
   });
   const byAlloc = new Map(inOrder.map((i) => [i.allocationId, i]));
   const sorted = canonicalBatch(input).map((i) => byAlloc.get(i.allocationId)!);
@@ -241,11 +250,18 @@ export async function recordPaymentBatch(payerId: string, input: readonly BatchP
 
   const attempt = () =>
     withTransaction(async (c) => {
-      const links = await c.query<{ id: string; request_id: string }>(
-        `SELECT id::text AS id, request_id::text AS request_id FROM request_allocations WHERE id = ANY($1::uuid[])`,
-        [sorted.map((i) => i.allocationId)],
+      const links = await c.query<{ id: string; request_id: string; group_id: string }>(
+        `SELECT a.id::text AS id, a.request_id::text AS request_id, r.group_id::text AS group_id
+           FROM request_allocations a JOIN pay_requests r ON r.id = a.request_id
+           JOIN group_members m ON m.group_id = r.group_id AND m.user_id = $2 AND (m.left_at IS NULL OR r.created_at <= m.left_at)
+          WHERE a.id = ANY($1::uuid[])`,
+        [sorted.map((i) => i.allocationId), recorderId],
       );
-      if (links.rows.length !== sorted.length) throw new ApiError(404, "NOT_FOUND", "One of those shares does not exist.");
+      if (links.rows.length !== sorted.length) throw new ApiError(404, "NOT_FOUND", "That share does not exist.");
+      // Shares the recorder can't see were left out above, so they look the same as missing ones.
+      const groupIds = [...new Set(links.rows.map((r) => r.group_id))];
+      if (groupIds.length > 1) throw new ApiError(404, "NOT_FOUND", "That share does not exist.");
+      await requireWritableGroup(c, recorderId, groupIds[0]!, "share");
       const requestOf = new Map(links.rows.map((r) => [r.id, r.request_id]));
 
       const requestIds = [...new Set(links.rows.map((r) => r.request_id))].sort();
@@ -260,13 +276,13 @@ export async function recordPaymentBatch(payerId: string, input: readonly BatchP
         );
         if (!a.rowCount) throw new ApiError(409, "STALE_SHARE", "This request was edited. Refresh your shares before paying.");
         if (a.rows[0]!.user_id !== payerId) {
-          throw new ApiError(403, "NOT_YOUR_SHARE", "You can only record payments for your own share.");
+          throw new ApiError(403, "NOT_YOUR_SHARE", "Those shares don't all belong to the person you're paying for.");
         }
         allocated.set(item.allocationId, BigInt(a.rows[0]!.allocated_amount_minor));
       }
 
       // Idempotency before balance checks, so a retry after settlement replays.
-      const replayed = await replayBatch(c, payerId, inOrder, hash, async (id) => requestOf.get(id)!);
+      const replayed = await replayBatch(c, recorderId, payerId, inOrder, hash, async (id) => requestOf.get(id)!);
       if (replayed) return replayed;
       await rejectCancelled(c, requestIds);
 
@@ -291,15 +307,22 @@ export async function recordPaymentBatch(payerId: string, input: readonly BatchP
             amountMinor: "Review the refreshed balance.",
           });
         }
+        // Someone else may have just recorded the same payment, and it can't be undone.
+        if (item.expectedRemainingMinor !== undefined && BigInt(item.expectedRemainingMinor) !== remaining) {
+          throw new ApiError(409, "BALANCE_CHANGED", "A balance changed since you reviewed it.", {
+            allocationId: item.allocationId,
+            remainingMinor: remaining.toString(),
+          });
+        }
       }
 
       const inserted = new Map<string, { id: string; recorded_at: Date }>();
       for (const item of sorted) {
         const ins = await c.query<{ id: string; recorded_at: Date }>(
-          `INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash)
-           VALUES ($1, $2, $3::bigint, $4, $5)
+          `INSERT INTO payments (allocation_id, payer_user_id, amount_minor, idempotency_key, payload_hash, recorded_by)
+           VALUES ($1, $2, $3::bigint, $4, $5, $6)
            RETURNING id, recorded_at`,
-          [item.allocationId, payerId, item.amountMinor, item.key, hash],
+          [item.allocationId, payerId, item.amountMinor, item.key, hash, recorderId],
         );
         inserted.set(item.allocationId, ins.rows[0]!);
       }
@@ -322,7 +345,7 @@ export async function recordPaymentBatch(payerId: string, input: readonly BatchP
     if (isUniqueViolation(err, "payments_idempotency_unique")) {
       // A concurrent submission with the same batch key won. Read it fresh in a new transaction.
       return withTransaction(async (c) => {
-        const replayed = await replayBatch(c, payerId, inOrder, hash, linkLookup(c));
+        const replayed = await replayBatch(c, recorderId, payerId, inOrder, hash, linkLookup(c));
         if (!replayed) throw err;
         return replayed;
       });

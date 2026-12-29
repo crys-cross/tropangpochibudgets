@@ -1,11 +1,18 @@
 # Tropang Pochi
 
-Shared bills for one private group, with Pochi the capybara as the guide. Members request a split,
+Shared bills for private groups of friends, with Pochi the capybara as the guide. Members request a split,
 record what they paid, and track requests under **Active**, **Overdue**, **Paid**, or **Cancelled**.
 
 This app keeps a shared record of payments. It doesn't move money or check that a payment really
 happened. See `ARCHITECTURE.md` for the full design. This README covers running and operating
 the app.
+
+## Groups
+
+- The gold plate beside Pochi names the current group. Tap it to switch groups, make one, invite, leave or disable.
+- The creator invites people by typing their exact login name. New accounts start with no group, so
+  invite them after running `user:provision`.
+- Left and disabled groups move to **Past groups**, where their history can still be read.
 
 ## Requesting and recording payments
 
@@ -30,7 +37,7 @@ the app.
   a member, totals are grouped by requester.
 - **Post Pay:** Each share lists the bill and requester. Open **Details** to review the bill
   without losing your selections or amounts. Record full or partial payments for one or more
-  of your own shares at once.
+  shares at once. Switch to **Pay as other** to record for another member of the group.
 
 ## Run it locally
 
@@ -62,6 +69,7 @@ to skip the first-login password change while you're testing.
 | `npm run user:provision -- --login <name> --name "<Display>"` | Create an account. Password via hidden prompt or piped stdin, never argv. |
 | `npm run user:reset-password -- --login <name>` | New temporary password, forced change, every session revoked |
 | `npm run user:deactivate -- --login <name> [--reactivate]` | Block access and revoke sessions. Payment history is kept. |
+| `npm run tour:render` | Film Pochi's tour again from a local demo app. Steps are at the top of `scripts/tour/render.mjs`. Needs Chrome and ffmpeg. |
 | `node screenshot.mjs <url> [label]` | Capture phone, tablet and desktop widths to `temporary screenshots/` using the system Chrome |
 
 ## Configuration
@@ -82,9 +90,11 @@ Copy `.env.example`. Production needs:
 
 ## Upgrading an existing installation
 
-**Apply migrations through `005_request_revisions.sql` before serving the new code**, even
-with delegation turned off. Pause older instances during the upgrade: their queries do not
-understand revisioned shares. Existing requests and shares start at version zero.
+**Apply migrations through `006_groups.sql` before serving the new code**, even
+with delegation turned off. Then deploy straight away: the older version can't post or pay on
+the updated database, and it ignores groups, so don't roll back to it. Migration 006 needs an active `kuyang`
+account to own the first group. A local database can name another one:
+`npm run db:migrate -- --local-creator-login=<name>`. Existing requests and shares start at version zero.
 
 1. Back up the database and run `npm run db:migrate` with migration privileges.
 2. Deploy with `ENABLE_DELEGATED_REQUESTS=false`. Check that existing cards, details and
@@ -94,7 +104,7 @@ understand revisioned shares. Existing requests and shares start at version zero
    who submitted it under **Entered by**.
 
 To stop new delegated requests, set the flag back to `false` and restart or redeploy. Keep
-migrations 004 and 005 and the updated code in place so existing requests still show the right recipient.
+the migrations and the updated code in place so existing requests still show the right recipient.
 
 ## How it maps to ARCHITECTURE.md
 
@@ -116,7 +126,8 @@ migrations 004 and 005 and the updated code in place so existing requests still 
   - Triggers reject every `UPDATE` and `DELETE` on financial tables.
   - Deferred constraint triggers re-check that allocations sum to the total and that payments
     never exceed a share.
-  - A composite foreign key ensures a payer can only pay their own allocation.
+  - A composite foreign key ties every payment to the share's owner, and a trigger only accepts
+    a current member of the group as the recorder.
 - **Auth**:
   - Passwords are hashed with Argon2id; unknown accounts go through a dummy verify so timing
     matches.
@@ -151,7 +162,7 @@ These follow the architecture's out-of-scope list:
 
 - No deletion of requests or changes to recorded payments. Cancellation preserves payment history.
 - No notifications, receipts, or self-service password recovery.
-- No multiple groups.
+- No removing a member from a group. They leave, or the group is disabled.
 
 Before real use, confirm the currency and timezone, decide whether recorded payments without a
 correction flow are enough, and set up backups and restore drills on the production database.

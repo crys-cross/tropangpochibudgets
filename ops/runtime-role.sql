@@ -26,6 +26,11 @@ GRANT EXECUTE ON FUNCTION pay_status(boolean, date, date) TO pochi_app;
 GRANT SELECT, INSERT ON request_cancellations TO pochi_app;
 GRANT EXECUTE ON FUNCTION pay_status(boolean, date, date, boolean) TO pochi_app;
 
+-- Groups (migration 006). UPDATE on disabled_at also allows the row lock every write takes first.
+GRANT SELECT, INSERT ON bill_groups, group_members TO pochi_app;
+GRANT UPDATE (disabled_at) ON bill_groups TO pochi_app;
+GRANT UPDATE (joined_at, left_at) ON group_members TO pochi_app;
+
 -- Supabase with "Enable RLS on new tables automatically": every table has row-level security
 -- on and no policies, which would block pochi_app (it does not own the tables). Let pochi_app
 -- through; the GRANTs above still limit what it can do, and anon/authenticated stay blocked.
@@ -34,7 +39,8 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['users', 'sessions', 'rate_limit_buckets', 'pay_requests',
-                           'request_allocations', 'request_revisions', 'payments', 'request_cancellations'] LOOP
+                           'request_allocations', 'request_revisions', 'payments', 'request_cancellations',
+                           'bill_groups', 'group_members'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('DROP POLICY IF EXISTS pochi_app_access ON %I', t);
     EXECUTE format('CREATE POLICY pochi_app_access ON %I TO pochi_app USING (true) WITH CHECK (true)', t);

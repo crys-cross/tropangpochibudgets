@@ -11,12 +11,17 @@ import { CoinMeter, DueLine, StatusTag } from "../cards/PayCardView";
 import { PochiAvatar } from "../Pochi";
 import { BangIcon, CheckIcon, CoinIcon, CrossIcon, SparkleIcon } from "../icons";
 import { RequestPayForm, type RequestFormProps } from "../request-pay/RequestPayForm";
+import { PayForOthersDialog } from "../post-pay/PayForOthersDialog";
 import { PixelLink } from "../transition/PixelLink";
+import { useTransitionNav } from "../transition/TransitionProvider";
+import { postPayUrl } from "@/shared/group-links";
 
 export function RequestDetailView({ initial, justCreated, editor, preview = false }: { editor?: RequestFormProps; preview?: boolean; initial: RequestDetail; justCreated: boolean }) {
   const { timezone } = useSettings();
   const fmt = useMoney();
   const onAuthFailure = useAuthFailure();
+  const { navigate } = useTransitionNav();
+  const [payingFor, setPayingFor] = useState(false);
   const [d, setD] = useState(initial);
   // Freeze the version being edited even if live refresh sees a newer payment.
   const [editing, setEditing] = useState<RequestDetail | null>(null);
@@ -142,7 +147,7 @@ export function RequestDetailView({ initial, justCreated, editor, preview = fals
           <p className="page-intro">
             Requested by {d.requesterName} on {formatInstant(d.createdAt, timezone).replace(/,? \d+:\d+.*$/, "")}. Due{" "}
             {formatCalendarDate(d.dueDate)}. {d.splitMode === "even" ? "Split evenly." : "Custom split."}
-            {d.delegated && <> Entered by {d.creatorName}.</>}
+            {d.delegated && <> Entered by {d.creatorName}.</>} Group: {d.group.name}.
           </p>
         </div>
         {!preview && d.canCancel ? (
@@ -302,7 +307,7 @@ export function RequestDetailView({ initial, justCreated, editor, preview = fals
                   </div>
                 </dl>
                 {owes ? (
-                  <PixelLink href={`/post-pay?allocation=${share.allocationId}`} className="btn btn--gold btn--block mine-panel__cta" variant="run-left">
+                  <PixelLink href={postPayUrl(d.group.id, { allocation: share.allocationId })} className="btn btn--gold btn--block mine-panel__cta" variant="run-left">
                     <span className="btn__face">Pay my share</span>
                   </PixelLink>
                 ) : cancelled ? (
@@ -318,6 +323,11 @@ export function RequestDetailView({ initial, justCreated, editor, preview = fals
             ) : (
               <p className="pay-card__unassigned">You are not assigned to this request.</p>
             )}
+            {d.canPayForOthers ? (
+              <button type="button" className="btn btn--sm btn--block mine-panel__other" aria-haspopup="dialog" onClick={() => setPayingFor(true)}>
+                <span className="btn__face">Pay for others</span>
+              </button>
+            ) : null}
           </section>}
 
           <section className="panel" aria-labelledby="history-title">
@@ -349,7 +359,14 @@ export function RequestDetailView({ initial, justCreated, editor, preview = fals
                     <CoinIcon size={20} className="history__coin" />
                     <span className="history__text">
                       <span>
-                        <strong>{h.payerName}</strong> recorded <strong className="num">{fmt(h.amountMinor)}</strong>
+                        {h.recordedByName ? (
+                          <>
+                            <strong>{h.recordedByName}</strong> for <strong>{h.payerName}</strong>
+                          </>
+                        ) : (
+                          <strong>{h.payerName}</strong>
+                        )}{" "}
+                        recorded <strong className="num">{fmt(h.amountMinor)}</strong>
                       </span>
                       <time dateTime={h.recordedAt} className="history__time">
                         {formatInstant(h.recordedAt, timezone)}
@@ -373,6 +390,15 @@ export function RequestDetailView({ initial, justCreated, editor, preview = fals
           </section>
         </div>
       </div>
+
+      {payingFor ? (
+        <PayForOthersDialog
+          groupId={d.group.id}
+          request={d}
+          onClose={() => setPayingFor(false)}
+          onPick={(p) => navigate(postPayUrl(d.group.id, { owner: p.id, allocation: p.allocationId }), { variant: "run-left" })}
+        />
+      ) : null}
 
       {!preview && (d.canCancel || cancelling) ? (
         <dialog ref={cancelRef} className="modal" aria-labelledby="cancel-title" onCancel={(e) => cancelling && e.preventDefault()}>

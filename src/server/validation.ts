@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { isCalendarDate } from "@/shared/dates";
+import { MAX_BATCH_ITEMS } from "@/shared/dto";
 import { parseMinorString } from "@/shared/money";
 import { isUuid } from "./http";
 
@@ -56,9 +57,8 @@ export type EditRequestInput = z.infer<typeof editRequestSchema>;
 
 export const recordPaymentSchema = z.strictObject({ amountMinor: minorAmount("Payment amount") });
 
-export const MAX_BATCH_ITEMS = 50;
-
 export const recordBatchSchema = z.strictObject({
+  ownerId: z.uuid("Unknown person.").transform((v) => v.toLowerCase()),
   items: z
     .array(
       z.strictObject({
@@ -67,6 +67,7 @@ export const recordBatchSchema = z.strictObject({
           .refine(isUuid, "Unknown share.")
           .transform((v) => v.toLowerCase()),
         amountMinor: minorAmount("Payment amount"),
+        expectedRemainingMinor: minorAmount("Reviewed balance"),
       }),
     )
     .min(1, "Choose at least one share.")
@@ -75,6 +76,15 @@ export const recordBatchSchema = z.strictObject({
       message: "Each share can appear only once.",
     }),
 });
+
+export const createGroupSchema = z.strictObject({
+  name: z
+    .string({ error: "Give the group a name." })
+    .transform((s) => plainText(s).replace(/\s+/g, " "))
+    .pipe(z.string().trim().min(1, "Give the group a name.").max(60, "Keep the name to 60 characters or fewer.")),
+});
+
+export const inviteSchema = z.strictObject({ loginName: z.string().max(200).transform(normalizeLoginName) });
 
 export const loginSchema = z.strictObject({
   loginName: z.string().max(200),
@@ -89,4 +99,6 @@ export const changePasswordSchema = z.strictObject({
 
 /** Login names: trim + lowercase, then a documented ASCII format. */
 export const LOGIN_NAME_RE = /^[a-z0-9._-]{3,64}$/;
-export const normalizeLoginName = (raw: string) => raw.trim().toLowerCase();
+export function normalizeLoginName(raw: string) {
+  return raw.trim().toLowerCase();
+}

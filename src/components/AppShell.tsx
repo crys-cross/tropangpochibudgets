@@ -2,22 +2,25 @@ import { CoinIcon, ArrowLeftIcon } from "./icons";
 import { LogoutButton } from "./LogoutButton";
 import { MotionToggle } from "./MotionToggle";
 import { PixelLink } from "./transition/PixelLink";
+import { dashboardUrl } from "@/shared/group-links";
 
 type Props = {
   children: React.ReactNode;
   userName?: string;
   /** Show a "Back to dashboard" link (sub-pages). */
   back?: boolean;
+  /** The group that link returns to. */
+  groupId?: string;
   showLogout?: boolean;
 };
 
-export function AppShell({ children, userName, back, showLogout = true }: Props) {
+export function AppShell({ children, userName, back, groupId, showLogout = true }: Props) {
   return (
     <div className="shell">
       <header className="hud">
         <div className="hud__inner">
           {back ? (
-            <PixelLink href="/" className="link hud__back" variant="run-right" label="Home">
+            <PixelLink href={groupId ? dashboardUrl(groupId) : "/"} className="link hud__back" variant="run-right" label="Home">
               <ArrowLeftIcon size={20} />
               Dashboard
             </PixelLink>

@@ -55,5 +55,8 @@ export function clientIp(req: Request): string {
   return "direct";
 }
 
+/** Slows guessing login names through invites, across all of a member's groups. */
+export const limitInvites = (userId: string) => consumeRateLimit(`invite:${userId}`, 10, 60, "You're inviting people very quickly.");
+
 export const limitWrites = (userId: string) =>
   consumeRateLimit(`write:${userId}`, 60, 60, "You're saving changes very quickly.");

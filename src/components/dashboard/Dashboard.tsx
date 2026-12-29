@@ -6,10 +6,13 @@ import { useAuthFailure } from "@/lib/useAuthFailure";
 import { useLiveRefresh } from "@/lib/useLiveRefresh";
 import { useMoney, useSettings } from "@/lib/settings";
 import { formatCalendarDate } from "@/shared/dates";
-import { TABS, type BalanceLine, type DirectoryUser, type Me, type RequestList, type Tab } from "@/shared/dto";
+import { TABS, type BalanceLine, type DirectoryUser, type Me, type PayCard, type RequestList, type Tab } from "@/shared/dto";
 import { PayCardView } from "../cards/PayCardView";
-import { PochiAvatar, PochiMascot, type Reaction } from "../Pochi";
-import { Typewriter } from "../Typewriter";
+import { PochiMascot, type Reaction } from "../Pochi";
+import { useTransitionNav } from "../transition/TransitionProvider";
+import { PayForOthersDialog } from "../post-pay/PayForOthersDialog";
+import { GROUP_COOKIE, dashboardUrl, postPayUrl, requestPayUrl } from "@/shared/group-links";
+import { Hero } from "./Hero";
 import { PixelLink } from "../transition/PixelLink";
 import { BangIcon, CheckIcon, CrossIcon, FunnelIcon, HourglassIcon, ScrollIcon, SlotIcon } from "../icons";
 import { EMPTY_FILTER, FilterDialog, filterCount, filterQuery, type BoardFilter } from "./FilterDialog";
@@ -22,6 +25,8 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   const fmt = useMoney();
   const { timezone } = useSettings();
   const onAuthFailure = useAuthFailure();
+  const { navigate } = useTransitionNav();
+  const groupId = initial.group.id;
   const [tab, setTab] = useState<Tab>(initial.tab);
   const [list, setList] = useState<RequestList>(initial);
   const [status, setStatus] = useState<"ready" | "loading" | "error">("ready");
@@ -35,6 +40,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
   const filterRef = useRef(filter);
   filterRef.current = filter;
   const [filterOpen, setFilterOpen] = useState(false);
+  const [payFor, setPayFor] = useState<PayCard | null>(null);
   const [users, setUsers] = useState<DirectoryUser[] | null>(null);
 
   const load = useCallback(
@@ -42,7 +48,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
       const id = ++reqId.current;
       if (!opts.quiet) setStatus("loading");
       const f = opts.filter ?? filterRef.current;
-      const res = await api<RequestList>(`/api/requests?tab=${t}&limit=${opts.limit ?? 20}${filterQuery(f)}`);
+      const res = await api<RequestList>(`/api/requests?group=${groupId}&tab=${t}&limit=${opts.limit ?? 20}${filterQuery(f)}`);
       if (id !== reqId.current) return; // a newer request superseded this one
       if (res.ok) {
         setList(res.data);
@@ -53,12 +59,21 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
         setStatus("error");
       }
     },
-    [onAuthFailure],
+    [groupId, onAuthFailure],
   );
 
-  // Keep the current search when returning from a request, scoped to this tab and member.
-  const storageKey = `board:${me.id}`;
+  // Keep the current search when returning from a request, scoped to this browser tab, member and group.
+  const storageKey = `board:${me.id}:${groupId}`;
   const [restoredName, setRestoredName] = useState("");
+  // Put the group in the address, and remember an active one for the next visit to "/".
+  useEffect(() => {
+    if (initial.group.state === "active") {
+      document.cookie = `${GROUP_COOKIE}=${groupId}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+    }
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("group")) window.history.replaceState(window.history.state, "", dashboardUrl(groupId, initial.tab));
+  }, [groupId, initial.group.state, initial.tab]);
+
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(storageKey);
@@ -111,7 +126,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
     if (!list.nextCursor) return;
     const request = reqId.current;
     setLoadingMore(true);
-    const res = await api<RequestList>(`/api/requests?tab=${tab}&cursor=${encodeURIComponent(list.nextCursor)}${filterQuery(filter)}`);
+    const res = await api<RequestList>(`/api/requests?group=${groupId}&tab=${tab}&cursor=${encodeURIComponent(list.nextCursor)}${filterQuery(filter)}`);
     setLoadingMore(false);
     if (request !== reqId.current) return;
     if (res.ok) setList((prev) => ({ ...res.data, cards: [...prev.cards, ...res.data.cards] }));
@@ -121,9 +136,12 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
     }
   }
 
-  const { mine } = list;
+  const { mine, group } = list;
+  const readOnly = group.state !== "active";
   const owes = BigInt(mine.owedMinor) > 0n;
-  const line = owes
+  const line = readOnly
+    ? "This one is all in the past. Look back whenever you need to."
+    : owes
     ? `You have ${fmt(mine.owedMinor)} left to pay on ${mine.openCount} request${mine.openCount === 1 ? "" : "s"}.` +
       (mine.overdueCount > 0 ? ` ${mine.overdueCount === 1 ? "One is" : `${mine.overdueCount} are`} overdue.` : "")
     : "You're all settled up. Nothing left to pay right now.";
@@ -167,25 +185,21 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
 
   return (
     <div className="dash">
-      <section className="hero" aria-labelledby="greeting">
-        <div className="hero__portrait">
-          <PochiAvatar size={128} reaction={pochi.r} beat={pochi.beat} />
-        </div>
-        <div className="dialog-box hero__dialog">
-          <span className="hero__nameplate" aria-hidden="true">
-            Pochi
+      <Hero name={me.displayName} line={line} group={group} pochi={pochi} />
+      {readOnly ? (
+        <div className="notice dash__past" role="status">
+          <HourglassIcon size={10} />
+          <span>
+            {group.state === "left"
+              ? `You left ${group.name}. You can look back at requests posted before then, but not post or pay.`
+              : `${group.name} is disabled. You can look back at everything, but not post or pay.`}
           </span>
-          <h1 id="greeting" className="hero__hi" data-page-heading tabIndex={-1}>
-            Hi, {me.displayName}!
-          </h1>
-          <p className="hero__line">
-            <Typewriter text={line} />
-          </p>
         </div>
-      </section>
+      ) : null}
 
+      {readOnly ? null : (
       <nav className="actions" aria-label="Payments">
-        <PixelLink href="/request-pay" className="btn btn--gold action" variant="run-left">
+        <PixelLink href={requestPayUrl(groupId)} className="btn btn--gold action" variant="run-left">
           <span className="btn__face">
             <ScrollIcon size={36} />
             <span className="action__text">
@@ -194,7 +208,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
             </span>
           </span>
         </PixelLink>
-        <PixelLink href="/post-pay" className="btn action" variant="run-left">
+        <PixelLink href={postPayUrl(groupId)} className="btn action" variant="run-left">
           <span className="btn__face">
             <SlotIcon size={36} />
             <span className="action__text">
@@ -206,6 +220,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           </span>
         </PixelLink>
       </nav>
+      )}
 
       <section className="board" aria-label="Pay details">
         <div className="tabs" role="tablist" aria-label="Request status">
@@ -317,7 +332,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
             <>
               <div className="card-grid" key={deal}>
                 {list.cards.map((card, i) => (
-                  <PayCardView key={card.id} card={card} today={list.businessDate} style={{ "--i": Math.min(i, 8) } as React.CSSProperties} />
+                  <PayCardView key={card.id} groupId={groupId} onPayForOthers={setPayFor} card={card} today={list.businessDate} style={{ "--i": Math.min(i, 8) } as React.CSSProperties} />
                 ))}
               </div>
               {list.nextCursor ? (
@@ -331,6 +346,7 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           ) : null}
         </div>
         <FilterDialog
+          groupId={groupId}
           open={filterOpen}
           value={filter}
           users={users}
@@ -342,13 +358,21 @@ export function Dashboard({ me, initial }: { me: Me; initial: RequestList }) {
           Due dates follow {timezone.replace("_", " ")} time. Today is {formatCalendarDate(list.businessDate)}.
         </p>
       </section>
+      {payFor ? (
+        <PayForOthersDialog
+          groupId={groupId}
+          request={payFor}
+          onClose={() => setPayFor(null)}
+          onPick={(p) => navigate(postPayUrl(groupId, { owner: p.id, allocation: p.allocationId }), { variant: "run-left" })}
+        />
+      ) : null}
     </div>
   );
 }
 
 function EmptyTab({ tab, overdueCount, onShowOverdue }: { tab: Tab; overdueCount: number; onShowOverdue: () => void }) {
   const copy: Record<Tab, { title: string; body: string }> = {
-    active: { title: "No active requests", body: "Nothing is waiting on a future due date. Start one with Request pay." },
+    active: { title: "No active requests", body: "Nothing is waiting on a future due date." },
     overdue: { title: "Nothing overdue", body: "Every unpaid request is still before its due date." },
     paid: { title: "No fully paid requests yet", body: "A request lands here once every share has been recorded." },
     cancelled: { title: "No cancelled requests", body: "When someone cancels a request they posted, it moves here with its payment history." },

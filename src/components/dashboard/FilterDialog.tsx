@@ -22,6 +22,7 @@ export function filterQuery(f: BoardFilter) {
 }
 
 type Props = {
+  groupId: string;
   open: boolean;
   value: BoardFilter;
   users: DirectoryUser[] | null;
@@ -30,7 +31,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClose }: Props) {
+export function FilterDialog({ groupId, open, value, users, onUsersLoaded, onApply, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<BoardFilter>(value);
   const [usersError, setUsersError] = useState(false);
@@ -53,7 +54,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
       let cursor: string | null = null;
       do {
         const q: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
-        const res = await api<{ users: DirectoryUser[]; nextCursor: string | null }>(`/api/users?limit=100${q}`);
+        const res = await api<{ users: DirectoryUser[]; nextCursor: string | null }>(`/api/users?group=${groupId}&for=filter&limit=100${q}`);
         if (cancelled) return;
         if (!res.ok) {
           setUsersError(true);
@@ -68,7 +69,7 @@ export function FilterDialog({ open, value, users, onUsersLoaded, onApply, onClo
     return () => {
       cancelled = true;
     };
-  }, [open, users, onUsersLoaded]);
+  }, [open, users, groupId, onUsersLoaded]);
 
   const rangeBad = Boolean(draft.from && draft.to && draft.from > draft.to);
 

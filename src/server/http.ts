@@ -82,6 +82,11 @@ export function requireIdempotencyKey(req: Request): string {
   return key.toLowerCase();
 }
 
+/** The `group` query parameter. Lists and new requests never guess which group is meant. */
+export function requireGroupParam(url: URL): string {
+  return requireUuidParam(url.searchParams.get("group") ?? "", "group");
+}
+
 export function requireUuidParam(value: string, what: string): string {
   if (!isUuid(value)) throw new ApiError(404, "NOT_FOUND", `That ${what} does not exist.`);
   return value.toLowerCase();

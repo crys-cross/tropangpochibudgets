@@ -13,7 +13,7 @@ export function encodeCursor(c: Cursor): string {
 export function decodeCursor(raw: string | null | undefined, scope: string, keyPattern: RegExp): Cursor | null {
   if (!raw) return null;
   try {
-    if (raw.length > 400) throw new Error("too long");
+    if (raw.length > 800) throw new Error("too long");
     const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
     if (!Array.isArray(parsed) || parsed.length !== 3) throw new Error("shape");
     const [s, key, id] = parsed;

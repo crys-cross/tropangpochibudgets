@@ -14,6 +14,7 @@ export function LoginScreen({ next }: { next: string }) {
   const [csrf, setCsrf] = useState<string | null>(null);
   const [loginName, setLoginName] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,7 @@ export function LoginScreen({ next }: { next: string }) {
     }
     setBusy(false);
     setPassword("");
+    setShowPassword(false);
     if (res.code === "INVALID_CSRF") void fetchToken();
     setError(res.status === 401 ? "Invalid login name or password" : res.message);
     setReaction((s) => ({ r: "shake", beat: s.beat + 1 }));
@@ -105,7 +107,7 @@ export function LoginScreen({ next }: { next: string }) {
               <input
                 id="password"
                 className="input"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 name="password"
                 autoComplete="current-password"
                 value={password}
@@ -114,6 +116,23 @@ export function LoginScreen({ next }: { next: string }) {
                 aria-describedby={error ? "login-error" : undefined}
                 required
               />
+              <div className="remember login__show">
+                <input
+                  type="checkbox"
+                  id="show-password"
+                  checked={showPassword}
+                  onChange={(e) => setShowPassword(e.target.checked)}
+                  aria-controls="password"
+                />
+                <label className="remember__face" htmlFor="show-password">
+                  <span className="remember__box" aria-hidden="true">
+                    <CheckIcon size={13} className="remember__check" />
+                  </span>
+                  <span className="remember__text">
+                    <span className="remember__label">Show password</span>
+                  </span>
+                </label>
+              </div>
             </div>
 
             <div className="remember">

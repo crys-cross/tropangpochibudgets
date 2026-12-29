@@ -1,6 +1,6 @@
 import { requireApiSession } from "@/server/auth/session";
 import { pageSize } from "@/server/cursor";
-import { ApiError, isUuid, json, readJson, requireIdempotencyKey, route } from "@/server/http";
+import { ApiError, isUuid, json, readJson, requireGroupParam, requireIdempotencyKey, route } from "@/server/http";
 import { limitWrites } from "@/server/rate-limit";
 import { createRequest, getRequestDetail, listRequests, type RequestFilter } from "@/server/services/requests";
 import { createRequestSchema } from "@/server/validation";
@@ -13,7 +13,7 @@ export const GET = route(async (req) => {
   const rawTab = url.searchParams.get("tab");
   const tab: Tab = TABS.includes(rawTab as Tab) ? (rawTab as Tab) : "active";
   const filter = parseFilter(url.searchParams);
-  const list = await listRequests(session.user.id, tab, url.searchParams.get("cursor"), pageSize(url.searchParams.get("limit")), filter);
+  const list = await listRequests(session.user.id, requireGroupParam(url), tab, url.searchParams.get("cursor"), pageSize(url.searchParams.get("limit")), filter);
   return json(list);
 });
 
@@ -22,7 +22,7 @@ export const POST = route(async (req) => {
   const key = requireIdempotencyKey(req);
   await limitWrites(session.user.id);
   const input = createRequestSchema.parse(await readJson(req));
-  const { id, replayed } = await createRequest(session.user.id, input, key);
+  const { id, replayed } = await createRequest(session.user.id, requireGroupParam(new URL(req.url)), input, key);
   const detail = await getRequestDetail(session.user.id, id);
   return json({ request: detail, replayed }, replayed ? 200 : 201);
 });
